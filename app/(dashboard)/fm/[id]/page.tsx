@@ -190,8 +190,13 @@ export default function FMWorkOrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["fm_workorder", id] });
       qc.invalidateQueries({ queryKey: ["fm_workorders"] });
       qc.invalidateQueries({ queryKey: ["fm_active_count"] });
+      qc.invalidateQueries({ queryKey: ["fm_workorders_report"] });
       qc.invalidateQueries({ queryKey: ["inventory"] });
+      qc.invalidateQueries({ queryKey: ["inventory_items"] });
+      qc.invalidateQueries({ queryKey: ["movements"] });
       qc.invalidateQueries({ queryKey: ["movements_all"] });
+      qc.invalidateQueries({ queryKey: ["stock_movements"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("อนุมัติและตัดสต็อกเรียบร้อยแล้ว");
     },
     onError: (e: any) => toast.error(e.message ?? "เกิดข้อผิดพลาดในการตัดสต็อก"),
@@ -204,6 +209,7 @@ export default function FMWorkOrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["fm_workorder", id] });
       qc.invalidateQueries({ queryKey: ["fm_workorders"] });
       qc.invalidateQueries({ queryKey: ["fm_active_count"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("ส่งกลับแก้ไขเรียบร้อยแล้ว");
       setShowRejectModal(false);
       setRejectReason("");
@@ -221,8 +227,12 @@ export default function FMWorkOrderDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["fm_workorders"] });
       qc.invalidateQueries({ queryKey: ["fm_active_count"] });
+      qc.invalidateQueries({ queryKey: ["inventory"] });
       qc.invalidateQueries({ queryKey: ["inventory_items"] });
+      qc.invalidateQueries({ queryKey: ["movements"] });
+      qc.invalidateQueries({ queryKey: ["movements_all"] });
       qc.invalidateQueries({ queryKey: ["stock_movements"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("ลบใบแจ้งงาน FM สำเร็จ");
       router.push("/fm");
     },
@@ -330,8 +340,13 @@ export default function FMWorkOrderDetailPage() {
       qc.invalidateQueries({ queryKey: ["fm_workorder", id] });
       qc.invalidateQueries({ queryKey: ["fm_workorders"] });
       qc.invalidateQueries({ queryKey: ["fm_active_count"] });
+      qc.invalidateQueries({ queryKey: ["fm_workorders_report"] });
+      qc.invalidateQueries({ queryKey: ["inventory"] });
       qc.invalidateQueries({ queryKey: ["inventory_items"] });
+      qc.invalidateQueries({ queryKey: ["movements"] });
+      qc.invalidateQueries({ queryKey: ["movements_all"] });
       qc.invalidateQueries({ queryKey: ["stock_movements"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success(
         `เปลี่ยนสถานะเป็น "${statusConfig[targetStatus]?.label || targetStatus}" สำเร็จ`
       );

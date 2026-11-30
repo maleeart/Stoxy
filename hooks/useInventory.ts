@@ -19,7 +19,7 @@ export const inventoryKeys = {
   details: () => [...inventoryKeys.all, "detail"] as const,
   detail: (id: string) => [...inventoryKeys.details(), id] as const,
   dashboard: () => ["dashboard", "stats"] as const,
-  movements: (itemId?: string) => ["movements", itemId] as const,
+  movements: (key?: string | number) => ["movements", key] as const,
   search: (q: string) => ["inventory", "search", q] as const,
 };
 
@@ -54,7 +54,7 @@ export function useDashboardStats() {
 
 export function useRecentMovements(count = 10) {
   return useQuery({
-    queryKey: inventoryKeys.movements(),
+    queryKey: inventoryKeys.movements(count),
     queryFn: () => getRecentMovements(count),
     staleTime: 1000 * 60 * 2,
     refetchOnWindowFocus: false,

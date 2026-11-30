@@ -42,22 +42,67 @@ const movementTypeColor: Record<string, string> = {
   requisition: "bg-amber-100 text-amber-700",
 };
 
-function buildChartData(movements: StockMovement[], requisitions: { createdAt: { toDate(): Date }; status: string }[], days: 7 | 30) {
+function toDateSafe(ts: any): Date | null {
+  if (!ts) return null;
+  if (typeof ts.toDate === "function") {
+    try {
+      return ts.toDate();
+    } catch {}
+  }
+  const d = new Date(ts);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function buildChartData(
+  movements: StockMovement[],
+  requisitions: { createdAt?: any; approvedAt?: any; updatedAt?: any; status: string }[],
+  fmWorkOrders: { approvedAt?: any; updatedAt?: any; status: string; completedWithoutItems?: boolean; items?: any[] }[],
+  days: 7 | 30
+) {
   const dayNames = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
   const today = new Date();
-  const realReqs = requisitions.filter((r) => r.status !== "rejected");
+
   return Array.from({ length: days }, (_, i) => {
     const d = new Date(today);
     d.setDate(today.getDate() - (days - 1 - i));
     const dateStr = d.toDateString();
-    const dayMov = movements.filter((m) => m.createdAt?.toDate().toDateString() === dateStr);
+
+    const dayMov = movements.filter((m) => {
+      const mDate = toDateSafe(m.createdAt);
+      return mDate !== null && mDate.toDateString() === dateStr;
+    });
+
     const label = days === 7
       ? dayNames[d.getDay()]
       : `${d.getDate()}/${d.getMonth() + 1}`;
+
+    const borrowCount = dayMov.filter((m) => m.type === "borrow").length;
+
+    // Direct stock movements for requisition (includes both general requisitions and FM work orders)
+    const reqMovementsCount = dayMov.filter((m) => m.type === "requisition").length;
+
+    // Safety fallback: also count items from approved FM orders & general requisitions on this day
+    const fmItemsCountOnDay = fmWorkOrders
+      .filter((f) => {
+        if (f.status !== "completed" || f.completedWithoutItems || !f.items?.length) return false;
+        const appDate = toDateSafe(f.approvedAt || f.updatedAt);
+        return appDate !== null && appDate.toDateString() === dateStr;
+      })
+      .reduce((sum, f) => sum + (f.items?.length || 0), 0);
+
+    const normalReqItemsCountOnDay = requisitions.filter((r) => {
+      if (r.status !== "approved") return false;
+      const appDate = toDateSafe(r.approvedAt || r.updatedAt || r.createdAt);
+      return appDate !== null && appDate.toDateString() === dateStr;
+    }).length;
+
+    const fallbackCount = fmItemsCountOnDay + normalReqItemsCountOnDay;
+    const finalRequisitionCount = Math.max(reqMovementsCount, fallbackCount);
+
     return {
       day: label,
-      ยืม: dayMov.filter((m) => m.type === "borrow").length,
-      เบิก: realReqs.filter((r) => r.createdAt?.toDate().toDateString() === dateStr).length,
+      ยืม: borrowCount,
+      เบิก: finalRequisitionCount,
     };
   });
 }
@@ -303,7 +348,7 @@ export default function DashboardPage() {
 
   const [chartDays, setChartDays] = useState<7 | 30>(7);
   const { data: stats, isLoading: statsLoading } = useDashboardStats();
-  const { data: movements = [], isLoading: movementsLoading } = useRecentMovements(300);
+  const { data: movements = [], isLoading: movementsLoading } = useRecentMovements(500);
   const { data: items = [] } = useInventoryItems();
 
   const { data: borrows = [] } = useQuery({
@@ -333,9 +378,15 @@ export default function DashboardPage() {
   const pendingReqs = requisitions.filter((r) => r.status === "pending");
   const approvedReqsThisMonth = requisitions.filter((r) => {
     if (r.status !== "approved") return false;
-    const d = (r as any).approvedAt?.toDate?.() ?? (r as any).updatedAt?.toDate?.();
-    return d && d.getFullYear() === now.getFullYear();
+    const d = toDateSafe((r as any).approvedAt || (r as any).updatedAt || (r as any).createdAt);
+    return d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
   });
+  const approvedFMThisMonth = fmWorkOrders.filter((f) => {
+    if (f.status !== "completed" || f.completedWithoutItems || !f.items?.length) return false;
+    const d = toDateSafe((f as any).approvedAt || (f as any).updatedAt);
+    return d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  });
+  const totalApprovedThisMonth = approvedReqsThisMonth.length + approvedFMThisMonth.length;
   const pendingAudits = auditSessions.filter((s) => s.status === "pending_approval");
   const pendingFM = fmWorkOrders.filter((f) => f.status === "pending_review");
   const overdueBorrows = borrows.filter(
@@ -348,7 +399,7 @@ export default function DashboardPage() {
   const totalPending = pendingBorrows.length + pendingReqs.length + pendingAudits.length + pendingFM.length;
   const totalUrgent = overdueBorrows.length + pendingAudits.length + pendingFM.length;
 
-  const weeklyData = buildChartData(movements, requisitions, chartDays);
+  const weeklyData = buildChartData(movements, requisitions, fmWorkOrders, chartDays);
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -480,7 +531,7 @@ export default function DashboardPage() {
           />
           <SummaryTile
             label="ยอดเบิกแล้ว"
-            value={statsLoading ? "—" : String(approvedReqsThisMonth.length)}
+            value={statsLoading ? "—" : String(totalApprovedThisMonth)}
             icon={<CheckCircle className="w-4 h-4 text-teal-600 dark:text-teal-300" />}
             bg="bg-teal-50 dark:bg-teal-950/60"
             iconBg="bg-teal-100 dark:bg-teal-500/25"
@@ -518,7 +569,7 @@ export default function DashboardPage() {
             <TrendingUp className="w-4 h-4 text-[#1D4ED8]" />
             <div className="flex-1 min-w-0">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white">การเคลื่อนไหว {chartDays} วันล่าสุด</h3>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">ยืมอุปกรณ์ vs เบิกวัสดุ</p>
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">ยืมอุปกรณ์ vs เบิกวัสดุ (รวมใบงาน FM)</p>
             </div>
             <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-700 rounded-lg p-0.5">
               {([7, 30] as const).map((d) => (
