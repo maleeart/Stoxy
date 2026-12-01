@@ -970,6 +970,430 @@ export async function exportFMReportPDF(workOrders: FMWorkOrder[], monthYearStr?
   doc.save(`stoxy-fm-report-${cleanMonth || dateStr()}.pdf`);
 }
 
+function formatFMDateThai(ts: any): string {
+  if (!ts) return "-";
+  const d = typeof ts.toDate === "function" ? ts.toDate() : new Date(ts);
+  if (isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("th-TH", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function sanitizeFilenamePart(str: string): string {
+  return str
+    .replace(/[\\/:*?"<>|\r\n]+/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function getFMWorkOrderPdfFilename(wo: FMWorkOrder): string {
+  const rawNum = (wo.workOrderNumber || wo.id || "").trim();
+  const fmCode = /^fm-/i.test(rawNum) ? rawNum.toUpperCase() : `FM-${rawNum}`;
+
+  let statusTag = "";
+  if (wo.status === "waiting_parts") {
+    const rep = wo.repDocNumber?.trim();
+    const reason = wo.waitingPartsReason?.trim();
+    if (rep) {
+      statusTag = `รอของ - ${rep}`;
+    } else if (reason && reason !== "รอจัดซื้อ/หาอุปกรณ์เพื่อดำเนินการ") {
+      const shortReason = reason.length > 50 ? `${reason.slice(0, 50).trim()}...` : reason;
+      statusTag = `รอของ - ${shortReason}`;
+    } else {
+      statusTag = "รอของ";
+    }
+  } else {
+    const statusMap: Record<string, string> = {
+      pending: "รอดำเนินการ",
+      pending_review: "รอตรวจสอบ",
+      completed: "เสร็จสิ้น",
+      rejected: "ส่งกลับแก้ไข",
+      cancelled: "ยกเลิก",
+    };
+    statusTag = statusMap[wo.status] || wo.status;
+  }
+
+  return `${sanitizeFilenamePart(fmCode)} [${sanitizeFilenamePart(statusTag)}].pdf`;
+}
+
+export async function exportFMWorkOrderPDF(wo: FMWorkOrder): Promise<string> {
+  const doc = await createDocWithThaiFont("portrait");
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
+  const margin = 14;
+  const contentW = pageWidth - margin * 2; // 182mm
+
+  const ensureSpace = (curY: number, neededH: number): number => {
+    if (curY + neededH > pageHeight - 14) {
+      doc.addPage();
+      return 16;
+    }
+    return curY;
+  };
+
+  const rawNum = (wo.workOrderNumber || wo.id || "").trim();
+  const fmCode = /^fm-/i.test(rawNum) ? rawNum.toUpperCase() : `FM-${rawNum}`;
+  const statusDetail = getFMReportStatus(wo);
+
+  // ── 1. Header ─────────────────────────────────────────────────
+  let curY = 15;
+  doc.setFontSize(16);
+  doc.setTextColor(15, 23, 42);
+  doc.text("ใบแจ้งงานซ่อม / บริการ (FM)", margin, curY);
+
+  doc.setFontSize(9);
+  doc.setTextColor(100, 116, 139);
+  doc.text("แบบฟอร์ม อบก-จ.-01 | ระบบบริหารจัดการพัสดุและงานซ่อมบำรุง Stoxy", margin, curY + 5.5);
+
+  // Badge on top-right
+  const badgeW = 46;
+  const badgeH = 9;
+  const badgeX = pageWidth - margin - badgeW;
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(badgeX, curY - 5.5, badgeW, badgeH, 1.5, 1.5, "FD");
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(fmCode, badgeX + badgeW / 2, curY + 0.5, { align: "center" });
+
+  // Status text right-aligned under badge
+  const statusColorMap: Record<string, [number, number, number]> = {
+    pending: [180, 83, 9],
+    waiting_parts: [234, 88, 12],
+    pending_review: [126, 34, 206],
+    completed: [5, 150, 105],
+    rejected: [225, 29, 72],
+    cancelled: [107, 114, 128],
+  };
+  const sColor = statusColorMap[wo.status] || [71, 85, 105];
+  doc.setFontSize(8.5);
+  doc.setTextColor(sColor[0], sColor[1], sColor[2]);
+  const statusLines = doc.splitTextToSize(`สถานะ: ${statusDetail}`, 82);
+  doc.text(statusLines, pageWidth - margin, curY + 7.5, { align: "right" });
+
+  curY = Math.max(curY + 11, curY + 7.5 + (statusLines.length - 1) * 4 + 3);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.6);
+  doc.line(margin, curY, pageWidth - margin, curY);
+  curY += 5;
+
+  // ── 2. General Info Box ───────────────────────────────────────
+  doc.setLineWidth(0.3);
+  doc.setFontSize(9);
+  const halfW = (contentW - 10) / 2;
+  const titleLines = doc.splitTextToSize(`เรื่อง / หัวข้องาน: ${wo.title || "-"}`, contentW - 8);
+  const descLines = wo.description ? doc.splitTextToSize(`รายละเอียด: ${wo.description}`, contentW - 8) : [];
+  const waitingLines =
+    wo.status === "waiting_parts" || wo.repDocNumber
+      ? doc.splitTextToSize(
+          `ข้อมูลรอจัดซื้อ/หา: ${wo.repDocNumber ? `เลขที่ REP: ${wo.repDocNumber}  ` : ""}${wo.waitingPartsReason || ""}`.trim(),
+          contentW - 8
+        )
+      : [];
+
+  const workTypeLines = doc.splitTextToSize(`ประเภทงาน: ${wo.workType || "-"}`, halfW);
+  const locLines = doc.splitTextToSize(`สถานที่ดำเนินการ: ${wo.location || "-"}`, halfW);
+  const row2H = Math.max(workTypeLines.length, locLines.length) * 4.3;
+
+  const metaRowsH = 6 + row2H;
+  const titleH = titleLines.length * 4.3;
+  const descH = descLines.length > 0 ? descLines.length * 4.3 + 1.5 : 0;
+  const waitingH = waitingLines.length > 0 ? waitingLines.length * 4.3 + 1.5 : 0;
+  const infoBoxH = 6 + metaRowsH + 3 + titleH + descH + waitingH + 3;
+
+  doc.setDrawColor(148, 163, 184);
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(margin, curY, contentW, infoBoxH, 1.5, 1.5, "FD");
+
+  let boxY = curY + 5.5;
+  doc.setTextColor(30, 41, 59);
+  doc.text(`วันที่แจ้งงาน: ${formatFMDateThai(wo.requestDate)}`, margin + 4, boxY);
+  doc.text(`วันที่ต้องการใช้งาน: ${formatFMDateThai(wo.useDate)}`, margin + 4 + halfW + 2, boxY);
+
+  boxY += 5.5;
+  doc.text(workTypeLines, margin + 4, boxY);
+  doc.text(locLines, margin + 4 + halfW + 2, boxY);
+
+  boxY += row2H + 1.5;
+  doc.setDrawColor(203, 213, 225);
+  doc.line(margin + 3, boxY, pageWidth - margin - 3, boxY);
+  boxY += 4.5;
+
+  doc.setTextColor(15, 23, 42);
+  doc.text(titleLines, margin + 4, boxY);
+  boxY += titleH;
+
+  if (descLines.length > 0) {
+    boxY += 1.5;
+    doc.setTextColor(51, 65, 85);
+    doc.text(descLines, margin + 4, boxY);
+    boxY += descLines.length * 4.3;
+  }
+
+  if (waitingLines.length > 0) {
+    boxY += 1.5;
+    doc.setTextColor(194, 65, 12);
+    doc.text(waitingLines, margin + 4, boxY);
+  }
+
+  curY += infoBoxH + 4.5;
+
+  // ── 3. Requester & Technician 2-Column Boxes ──────────────────
+  const colGap = 4;
+  const colW = (contentW - colGap) / 2;
+
+  const reqLines: string[] = [
+    `ชื่อผู้แจ้ง: ${wo.requesterName || "-"}`,
+    `สังกัด / แผนก: ${wo.requesterDepartment || "-"}`,
+    ...(wo.requesterPhone ? [`โทรศัพท์: ${wo.requesterPhone}`] : []),
+    ...(wo.coordinatorName
+      ? [`ผู้ประสานงาน: ${wo.coordinatorName}${wo.coordinatorPhone ? ` (${wo.coordinatorPhone})` : ""}`]
+      : []),
+  ].flatMap((line) => doc.splitTextToSize(line, colW - 8));
+
+  const techLines: string[] = [
+    `ผู้ดำเนินการ: ${wo.assignedTechnicianName || "-"}`,
+    `สังกัด / แผนกช่าง: ${wo.assignedDepartment || "-"}`,
+    `ผู้มอบหมายงาน: ${wo.assignorName || "-"}`,
+    ...(wo.assignedDate ? [`วันที่รับงาน: ${formatFMDateThai(wo.assignedDate)}`] : []),
+  ].flatMap((line) => doc.splitTextToSize(line, colW - 8));
+
+  const twoColH = Math.max(reqLines.length, techLines.length) * 4.3 + 12;
+  curY = ensureSpace(curY, twoColH + 4);
+
+  // Left box: Requester
+  doc.setDrawColor(148, 163, 184);
+  doc.roundedRect(margin, curY, colW, twoColH, 1.5, 1.5, "D");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("ข้อมูลผู้แจ้งงาน", margin + 4, curY + 5.5);
+  doc.setDrawColor(203, 213, 225);
+  doc.line(margin + 3, curY + 7.5, margin + colW - 3, curY + 7.5);
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text(reqLines, margin + 4, curY + 12);
+
+  // Right box: Technician
+  const rightX = margin + colW + colGap;
+  doc.setDrawColor(148, 163, 184);
+  doc.roundedRect(rightX, curY, colW, twoColH, 1.5, 1.5, "D");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("ข้อมูลผู้ดำเนินการ", rightX + 4, curY + 5.5);
+  doc.setDrawColor(203, 213, 225);
+  doc.line(rightX + 3, curY + 7.5, rightX + colW - 3, curY + 7.5);
+  doc.setFontSize(8.5);
+  doc.setTextColor(51, 65, 85);
+  doc.text(techLines, rightX + 4, curY + 12);
+
+  curY += twoColH + 5;
+
+  // ── 4. Items Table ────────────────────────────────────────────
+  curY = ensureSpace(curY, 24);
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("รายการอุปกรณ์ที่ใช้สำหรับใบงานนี้", margin, curY);
+  curY += 2.5;
+
+  const itemsList = wo.items || [];
+  const tableBody =
+    itemsList.length === 0
+      ? [
+          [
+            {
+              content: wo.completedWithoutItems
+                ? "ดำเนินการโดยไม่เบิกใช้อุปกรณ์จากคลัง"
+                : "ไม่มีการเบิกอุปกรณ์จากคลัง",
+              colSpan: 6,
+              styles: { halign: "center" as const, textColor: [100, 116, 139] as [number, number, number] },
+            },
+          ],
+        ]
+      : itemsList.map((item, idx) => [
+          String(idx + 1),
+          item.itemCode || "-",
+          item.itemName || "-",
+          item.notes || "-",
+          String(item.quantity),
+          item.unit || "ชิ้น",
+        ]);
+
+  autoTable(doc, {
+    head: [["ลำดับ", "รหัสอุปกรณ์", "ชื่ออุปกรณ์ / รายการ", "จุดติดตั้ง / หมายเหตุ", "จำนวน", "หน่วยนับ"]],
+    body: tableBody,
+    startY: curY,
+    margin: { left: margin, right: margin },
+    styles: {
+      font: "Sarabun",
+      fontSize: 8.5,
+      cellPadding: 2,
+      lineColor: [148, 163, 184],
+      lineWidth: 0.2,
+      textColor: [15, 23, 42],
+    },
+    headStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      font: "Sarabun",
+      fontStyle: "normal",
+      halign: "center",
+    },
+    columnStyles: {
+      0: { cellWidth: 12, halign: "center" },
+      1: { cellWidth: 26, halign: "center" },
+      2: { cellWidth: 58 },
+      3: { cellWidth: 46 },
+      4: { cellWidth: 18, halign: "right" },
+      5: { cellWidth: 22, halign: "center" },
+    },
+  });
+
+  curY = ((doc as any).lastAutoTable?.finalY || curY + 14) + 5;
+
+  // ── 5. Attached Photos (if any) ───────────────────────────────
+  if (wo.images && wo.images.length > 0) {
+    const photos = wo.images.slice(0, 3);
+    curY = ensureSpace(curY, 42);
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`รูปภาพประกอบ (${photos.length} รูป)`, margin, curY);
+    curY += 2.5;
+
+    const pGap = 4;
+    const pW = (contentW - pGap * 2) / 3;
+    const pH = 30;
+    for (let i = 0; i < photos.length; i++) {
+      const pX = margin + i * (pW + pGap);
+      doc.setDrawColor(148, 163, 184);
+      doc.rect(pX, curY, pW, pH, "D");
+      await renderContainedImage(doc, photos[i], pX + 0.8, curY + 0.8, pW - 1.6, pH - 1.6);
+    }
+    curY += pH + 5;
+  }
+
+  // ── 6. Completion Details & Result Photos (if any) ────────────
+  const hasCompDetails = Boolean(wo.completionDetails && wo.completionDetails.trim());
+  const compPhotos = (wo.completionImages || []).slice(0, 3);
+  if (hasCompDetails || compPhotos.length > 0) {
+    doc.setFontSize(8.5);
+    const compTextLines = hasCompDetails
+      ? doc.splitTextToSize(`รายละเอียดผลการดำเนินงาน: ${wo.completionDetails!.trim()}`, contentW - 8)
+      : [];
+    const compTextH = compTextLines.length * 4.2;
+    const compPhotosH = compPhotos.length > 0 ? 35 : 0;
+    const compBoxH = 10 + compTextH + (hasCompDetails && compPhotos.length > 0 ? 3 : 0) + compPhotosH + 3;
+
+    curY = ensureSpace(curY, compBoxH + 4);
+    doc.setDrawColor(148, 163, 184);
+    doc.roundedRect(margin, curY, contentW, compBoxH, 1.5, 1.5, "D");
+
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("ผลการดำเนินงาน / ภาพถ่ายผลงาน", margin + 4, curY + 5.5);
+    doc.setDrawColor(203, 213, 225);
+    doc.line(margin + 3, curY + 7.5, pageWidth - margin - 3, curY + 7.5);
+
+    let compY = curY + 12;
+    if (compTextLines.length > 0) {
+      doc.setFontSize(8.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(compTextLines, margin + 4, compY);
+      compY += compTextH + 3;
+    }
+
+    if (compPhotos.length > 0) {
+      doc.setFontSize(8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`ภาพถ่ายผลการดำเนินงาน (${compPhotos.length} รูป):`, margin + 4, compY);
+      compY += 2;
+      const pGap = 4;
+      const pW = (contentW - 8 - pGap * 2) / 3;
+      const pH = 29;
+      for (let i = 0; i < compPhotos.length; i++) {
+        const pX = margin + 4 + i * (pW + pGap);
+        doc.setDrawColor(148, 163, 184);
+        doc.rect(pX, compY, pW, pH, "D");
+        await renderContainedImage(doc, compPhotos[i], pX + 0.8, compY + 0.8, pW - 1.6, pH - 1.6);
+      }
+    }
+
+    curY += compBoxH + 5;
+  }
+
+  // ── 7. 3-Column Signatures Block ──────────────────────────────
+  const sigBoxH = 39;
+  curY = ensureSpace(curY, sigBoxH + 6);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.line(margin, curY, pageWidth - margin, curY);
+  curY += 3.5;
+
+  const sigGap = 4;
+  const sigW = (contentW - sigGap * 2) / 3;
+  const sigCols = [
+    {
+      header: "ผู้แจ้งงาน / ผู้รับทราบ",
+      sigImg: wo.requesterSignatureUrl,
+      name: wo.requesterSignedName || "................................................",
+      sub: wo.requesterEmployeeId ? `รหัส: ${wo.requesterEmployeeId}` : "",
+      date: wo.requesterSignedAt ? formatFMDateThai(wo.requesterSignedAt) : "......./......./..........",
+    },
+    {
+      header: "ผู้ดำเนินการ (ช่าง)",
+      sigImg: undefined,
+      name: wo.assignedTechnicianName || "................................................",
+      sub: wo.assignedDepartment || "",
+      date: wo.assignedDate ? formatFMDateThai(wo.assignedDate) : "......./......./..........",
+    },
+    {
+      header: "ผู้ตรวจสอบ / อนุมัติ",
+      sigImg: undefined,
+      name: wo.approvedByName || "................................................",
+      sub: "ผู้ดูแลระบบ",
+      date: wo.approvedAt ? formatFMDateThai(wo.approvedAt) : "......./......./..........",
+    },
+  ];
+
+  doc.setLineWidth(0.3);
+  for (let i = 0; i < sigCols.length; i++) {
+    const col = sigCols[i];
+    const x = margin + i * (sigW + sigGap);
+    doc.setDrawColor(100, 116, 139);
+    doc.roundedRect(x, curY, sigW, sigBoxH, 1.5, 1.5, "D");
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(col.header, x + sigW / 2, curY + 5, { align: "center" });
+    doc.setDrawColor(203, 213, 225);
+    doc.line(x + 2, curY + 7, x + sigW - 2, curY + 7);
+
+    if (col.sigImg) {
+      await renderContainedImage(doc, col.sigImg, x + 8, curY + 8, sigW - 16, 13);
+    }
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    const nameLines = doc.splitTextToSize(`( ${col.name} )`, sigW - 4);
+    doc.text(nameLines[0] || "", x + sigW / 2, curY + 25.5, { align: "center" });
+
+    if (col.sub) {
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      const subLines = doc.splitTextToSize(col.sub, sigW - 4);
+      doc.text(subLines[0] || "", x + sigW / 2, curY + 29.5, { align: "center" });
+    }
+
+    doc.setDrawColor(203, 213, 225);
+    doc.line(x + 3, curY + 32, x + sigW - 3, curY + 32);
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`วันที่: ${col.date}`, x + sigW / 2, curY + 36.5, { align: "center" });
+  }
+
+  const filename = getFMWorkOrderPdfFilename(wo);
+  doc.save(filename);
+  return filename;
+}
+
 export function exportFMReportExcel(workOrders: FMWorkOrder[], monthYearStr?: string) {
   // Sheet 1: Summary of FM Work Orders
   const sheet1Headers = [

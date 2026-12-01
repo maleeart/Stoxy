@@ -28,11 +28,12 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   Wrench, ArrowLeft, Calendar, MapPin, User, Building, Phone,
   Mail, FileText, CheckCircle2, AlertTriangle, Clock, Plus,
-  Trash2, X, Search, Check, Ban, ExternalLink, Printer, Download, Save,
+  Trash2, X, Search, Check, Ban, ExternalLink, Download, Save, Loader2, FileDown,
   PackageSearch, Edit3, PenTool, RotateCcw, Image as ImageIcon, Camera, ZoomIn,
 } from "lucide-react";
 import { formatDate, formatDateTime, toDate } from "@/lib/utils";
 import { openAttachmentInNewTab, downloadAttachmentFile } from "@/services/fm-storage.service";
+import { exportFMWorkOrderPDF } from "@/lib/export";
 import { compressImages } from "@/lib/compress";
 import { Timestamp } from "firebase/firestore";
 import { toast } from "sonner";
@@ -488,13 +489,20 @@ export default function FMWorkOrderDetailPage() {
 
   const [selectedPreviewImage, setSelectedPreviewImage] = useState<string | null>(null);
 
-  const handlePrint = () => {
-    const originalTitle = document.title;
-    document.title = `SFM-${workOrder?.workOrderNumber || id}`;
-    window.print();
-    setTimeout(() => {
-      document.title = originalTitle;
-    }, 1500);
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
+
+  const handleSavePDF = async () => {
+    if (!workOrder || isExportingPDF) return;
+    setIsExportingPDF(true);
+    try {
+      const savedFilename = await exportFMWorkOrderPDF(workOrder);
+      toast.success(`บันทึกไฟล์ ${savedFilename} เรียบร้อยแล้ว`);
+    } catch (err) {
+      console.error("Failed to export FM PDF:", err);
+      toast.error("ไม่สามารถสร้างไฟล์ PDF ได้");
+    } finally {
+      setIsExportingPDF(false);
+    }
   };
 
   // Admin Edit Work Order Modal State
@@ -900,10 +908,20 @@ export default function FMWorkOrderDetailPage() {
             </button>
           )}
           <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-gray-200 transition-colors"
+            type="button"
+            onClick={handleSavePDF}
+            disabled={isExportingPDF}
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
           >
-            <Printer className="w-3.5 h-3.5" /> พิมพ์
+            {isExportingPDF ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> กำลังบันทึก PDF...
+              </>
+            ) : (
+              <>
+                <FileDown className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" /> บันทึก PDF
+              </>
+            )}
           </button>
           {isAdmin && (
             <button
