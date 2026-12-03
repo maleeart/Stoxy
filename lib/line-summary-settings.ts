@@ -62,3 +62,29 @@ export const FM_STATUS_OPTIONS: Array<{
   { value: "completed", label: "เสร็จสิ้น", shortLabel: "เสร็จสิ้น", bgHex: "#D1FAE5", textHex: "#047857" },
   { value: "rejected", label: "ส่งกลับแก้ไข", shortLabel: "ส่งกลับ", bgHex: "#FFE4E6", textHex: "#BE123C" },
 ];
+
+export function getFMStatusActionTimestamp(w: {
+  status?: string;
+  createdAt?: unknown;
+  requestDate?: unknown;
+  waitingPartsAt?: unknown;
+  submittedAt?: unknown;
+  completedAt?: unknown;
+  approvedAt?: unknown;
+  updatedAt?: unknown;
+}): unknown {
+  switch (w.status) {
+    case "pending":
+      return w.createdAt || w.requestDate;
+    case "waiting_parts":
+      return w.waitingPartsAt || w.updatedAt || w.createdAt || w.requestDate;
+    case "pending_review":
+      return w.submittedAt || w.updatedAt || w.createdAt || w.requestDate;
+    case "completed":
+      return w.completedAt || w.approvedAt || w.updatedAt || w.createdAt || w.requestDate;
+    case "rejected":
+      return w.approvedAt || w.updatedAt || w.createdAt || w.requestDate;
+    default:
+      return w.updatedAt || w.createdAt || w.requestDate;
+  }
+}

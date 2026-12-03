@@ -13,6 +13,7 @@ import {
   Image as ImageIcon, Camera, ArrowUpDown, Filter, RotateCcw,
 } from "lucide-react";
 import { formatDate, toDate, cn } from "@/lib/utils";
+import { getFMStatusActionTimestamp } from "@/lib/line-summary-settings";
 import { parseFMPdf, parseFMOcrText } from "@/services/fm-ocr.service";
 import { compressImages } from "@/lib/compress";
 import { toast } from "sonner";
@@ -59,11 +60,17 @@ export default function FMWorkOrdersPage() {
   const isAdmin = stoxyUser?.role === "admin" || stoxyUser?.role === "manager";
   const qc = useQueryClient();
 
-  type SortOption = "date_desc" | "date_asc" | "number_asc" | "number_desc";
+  type SortOption =
+    | "status_date_desc"
+    | "status_date_asc"
+    | "date_desc"
+    | "date_asc"
+    | "number_asc"
+    | "number_desc";
 
   const [tab, setTab] = useState<"all" | FMWorkOrderStatus>("pending");
   const [search, setSearch] = useState("");
-  const [sortBy, setSortBy] = useState<SortOption>("date_desc");
+  const [sortBy, setSortBy] = useState<SortOption>("status_date_desc");
   const [workTypeFilter, setWorkTypeFilter] = useState<string>("all");
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -380,8 +387,7 @@ export default function FMWorkOrdersPage() {
     ])
   );
 
-  const getOrderDate = (w: FMWorkOrder) => {
-    const ts = w.assignedDate || w.requestDate || w.createdAt;
+  const parseTimestampMs = (ts: unknown) => {
     if (!ts) return 0;
     const d = toDate(ts as any);
     if (d && !isNaN(d.getTime())) return d.getTime();
@@ -391,6 +397,12 @@ export default function FMWorkOrdersPage() {
     }
     return 0;
   };
+
+  const getOrderDate = (w: FMWorkOrder) =>
+    parseTimestampMs(w.assignedDate || w.requestDate || w.createdAt);
+
+  const getStatusActionDate = (w: FMWorkOrder) =>
+    parseTimestampMs(getFMStatusActionTimestamp(w));
 
   const filteredOrders = workOrders
     .filter((w) => {
@@ -432,6 +444,15 @@ export default function FMWorkOrdersPage() {
       return true;
     })
     .sort((a, b) => {
+      if (sortBy === "status_date_desc" || sortBy === "status_date_asc") {
+        const timeA = getStatusActionDate(a);
+        const timeB = getStatusActionDate(b);
+        if (timeA !== timeB) return sortBy === "status_date_desc" ? timeB - timeA : timeA - timeB;
+        return (b.workOrderNumber || "").localeCompare(a.workOrderNumber || "", undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+      }
       if (sortBy === "date_desc") {
         const timeA = getOrderDate(a);
         const timeB = getOrderDate(b);
@@ -463,14 +484,14 @@ export default function FMWorkOrdersPage() {
     tab !== "pending" ||
     workTypeFilter !== "all" ||
     onlyMyTasks ||
-    sortBy !== "date_desc";
+    sortBy !== "status_date_desc";
 
   const resetAllFilters = () => {
     setSearch("");
     setTab("pending");
     setWorkTypeFilter("all");
     setOnlyMyTasks(false);
-    setSortBy("date_desc");
+    setSortBy("status_date_desc");
   };
 
   const statusTabs: [string, string, number][] = [
@@ -574,7 +595,7 @@ export default function FMWorkOrdersPage() {
             {/* Sort Select (styled identically to adjacent buttons) */}
             <div
               className={`relative h-9 flex items-center justify-center gap-1 px-2 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold border transition-all min-w-0 shadow-xs ${
-                sortBy !== "date_desc"
+                sortBy !== "status_date_desc"
                   ? "bg-blue-50 dark:bg-blue-900/40 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-800"
                   : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700"
               }`}
@@ -582,12 +603,16 @@ export default function FMWorkOrdersPage() {
             >
               <ArrowUpDown className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
               <span className="truncate sm:hidden">
+                {sortBy === "status_date_desc" && "อัปเดตล่าสุด"}
+                {sortBy === "status_date_asc" && "อัปเดต เก่า→ใหม่"}
                 {sortBy === "date_desc" && "วันที่ มาก→น้อย"}
                 {sortBy === "date_asc" && "วันที่ น้อย→มาก"}
                 {sortBy === "number_asc" && "เลข น้อย→มาก"}
                 {sortBy === "number_desc" && "เลข มาก→น้อย"}
               </span>
               <span className="truncate hidden sm:inline">
+                {sortBy === "status_date_desc" && "อัปเดตสถานะล่าสุด"}
+                {sortBy === "status_date_asc" && "อัปเดตสถานะ เก่า→ใหม่"}
                 {sortBy === "date_desc" && "วันที่รับงาน มาก→น้อย"}
                 {sortBy === "date_asc" && "วันที่รับงาน น้อย→มาก"}
                 {sortBy === "number_asc" && "เลขใบงาน น้อย→มาก"}
@@ -599,6 +624,12 @@ export default function FMWorkOrdersPage() {
                 aria-label="เรียงลำดับใบงาน"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-base"
               >
+                <option value="status_date_desc" className="text-gray-900 dark:text-gray-100">
+                  อัปเดตสถานะล่าสุด (ใหม่ไปเก่า)
+                </option>
+                <option value="status_date_asc" className="text-gray-900 dark:text-gray-100">
+                  อัปเดตสถานะล่าสุด (เก่าไปใหม่)
+                </option>
                 <option value="date_desc" className="text-gray-900 dark:text-gray-100">
                   วันที่รับงาน (มากไปน้อย / ล่าสุด)
                 </option>

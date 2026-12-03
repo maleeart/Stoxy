@@ -29,6 +29,7 @@ import { WORK_TYPE_OPTIONS, teamToWorkType, type FMWorkOrderStatus } from "@/typ
 import {
   DEFAULT_LINE_SUMMARY_SETTINGS,
   FM_STATUS_OPTIONS,
+  getFMStatusActionTimestamp,
   type LineGroupConfig,
   type LineSummarySettings,
 } from "@/lib/line-summary-settings";
@@ -182,28 +183,13 @@ export default function LineSummarySettingsPage() {
         ? settings.eveningStatuses
         : ["pending", "waiting_parts", "pending_review"];
 
-    const getLatestActionMs = (w: (typeof fmWorkOrders)[number]) => {
-      const candidates = [
-        w.updatedAt,
-        w.approvedAt,
-        w.completedAt,
-        w.submittedAt,
-        w.waitingPartsAt,
-        w.createdAt,
-        w.requestDate,
-      ];
-      let maxMs = 0;
-      for (const c of candidates) {
-        const ms = toDate(c)?.getTime() ?? 0;
-        if (ms > maxMs) maxMs = ms;
-      }
-      return maxMs;
-    };
+    const getStatusActionMs = (w: (typeof fmWorkOrders)[number]) =>
+      toDate(getFMStatusActionTimestamp(w) as any)?.getTime() ?? 0;
 
     const statusSet = new Set(statusesToShow);
     const matchingOrders = orders
       .filter((w) => statusSet.has(w.status))
-      .sort((a, b) => getLatestActionMs(b) - getLatestActionMs(a));
+      .sort((a, b) => getStatusActionMs(b) - getStatusActionMs(a));
 
     const wtSet = new Set<string>();
     for (const w of matchingOrders) wtSet.add(teamToWorkType(w.workType));
