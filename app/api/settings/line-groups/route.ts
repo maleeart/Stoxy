@@ -70,6 +70,58 @@ export async function GET(req: Request) {
   }
 }
 
+export async function POST(req: Request) {
+  const admin = await verifyAdminRequest(req);
+  if (!admin) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    const body = await req.json();
+    const groupId = String(body?.groupId || "").trim();
+    if (!groupId || !groupId.startsWith("C")) {
+      return NextResponse.json(
+        { ok: false, error: "Group ID ต้องขึ้นต้นด้วยตัว C (เช่น C1234abcd...)" },
+        { status: 400 }
+      );
+    }
+
+    const db = getAdminDb();
+    const ref = db.collection("line_groups").doc(groupId);
+    const snap = await ref.get();
+    const groupName = await fetchLineGroupName(groupId);
+
+    if (snap.exists) {
+      await ref.set(
+        {
+          groupId,
+          groupName,
+          isActive: true,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } else {
+      await ref.set({
+        groupId,
+        groupName,
+        isActive: true,
+        isEnabled: false,
+        workTypesFilter: [],
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    return NextResponse.json({ ok: true, groupId, groupName });
+  } catch (err: any) {
+    return NextResponse.json(
+      { ok: false, error: err?.message || "Failed to add LINE group" },
+      { status: 500 }
+    );
+  }
+}
+
 export async function PATCH(req: Request) {
   const admin = await verifyAdminRequest(req);
   if (!admin) {

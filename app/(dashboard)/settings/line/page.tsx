@@ -45,6 +45,9 @@ export default function LineSummarySettingsPage() {
 
   const [settings, setSettings] = useState<LineSummarySettings>(DEFAULT_LINE_SUMMARY_SETTINGS);
   const [groups, setGroups] = useState<LineGroupConfig[]>([]);
+  const [groupsError, setGroupsError] = useState<string>("");
+  const [manualGroupId, setManualGroupId] = useState<string>("");
+  const [addingManualGroup, setAddingManualGroup] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [refreshingGroups, setRefreshingGroups] = useState(false);
@@ -72,6 +75,7 @@ export default function LineSummarySettingsPage() {
     async (refreshNames = false) => {
       if (!firebaseUser) return;
       if (refreshNames) setRefreshingGroups(true);
+      setGroupsError("");
       try {
         const headers = await getAuthHeaders();
         const res = await fetch(`/api/settings/line-groups${refreshNames ? "?refresh=1" : ""}`, {
@@ -89,9 +93,15 @@ export default function LineSummarySettingsPage() {
             return firstEnabled?.groupId || firstActive?.groupId || "";
           });
           if (refreshNames) toast.success("อัปเดตรายชื่อกลุ่ม LINE เรียบร้อยแล้ว");
+        } else {
+          const msg = data?.error || `HTTP ${res.status}`;
+          setGroupsError(msg);
+          if (refreshNames) toast.error(msg);
         }
-      } catch {
-        if (refreshNames) toast.error("ไม่สามารถโหลดรายชื่อกลุ่มได้");
+      } catch (err: any) {
+        const msg = err?.message || "ไม่สามารถโหลดรายชื่อกลุ่มได้";
+        setGroupsError(msg);
+        if (refreshNames) toast.error(msg);
       } finally {
         if (refreshNames) setRefreshingGroups(false);
       }
@@ -238,6 +248,32 @@ export default function LineSummarySettingsPage() {
         next.delete(groupId);
         return next;
       });
+    }
+  }
+
+  async function handleAddManualGroup() {
+    const gid = manualGroupId.trim();
+    if (!gid.startsWith("C")) {
+      toast.error("Group ID ต้องขึ้นต้นด้วยตัว C (เช่น C1234abcd...)");
+      return;
+    }
+    setAddingManualGroup(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/settings/line-groups", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ groupId: gid }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error);
+      toast.success(`เพิ่มกลุ่ม "${data.groupName}" เรียบร้อยแล้ว`);
+      setManualGroupId("");
+      await loadGroups(false);
+    } catch (err: any) {
+      toast.error(err?.message || "เพิ่มกลุ่มไม่สำเร็จ");
+    } finally {
+      setAddingManualGroup(false);
     }
   }
 
@@ -411,13 +447,19 @@ export default function LineSummarySettingsPage() {
                   </button>
                 </div>
 
+                {groupsError && (
+                  <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+                    โหลดข้อมูลกลุ่มไม่สำเร็จ: {groupsError}
+                  </div>
+                )}
+
                 {groups.length === 0 ? (
-                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-dashed border-gray-200 dark:border-gray-700 p-5 text-center space-y-1.5">
+                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-dashed border-gray-200 dark:border-gray-700 p-5 text-center space-y-2">
                     <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">
                       ยังไม่มีกลุ่ม LINE ที่ลงทะเบียนในระบบ
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      เชิญบอท Stoxy เข้ากลุ่ม LINE (หรือพิมพ์ข้อความในกลุ่มที่มีบอทอยู่แล้ว 1 ครั้ง) ระบบจะดึงชื่อกลุ่มขึ้นมาแสดงให้อัตโนมัติครับ
+                      เชิญบอท Stoxy เข้ากลุ่ม LINE (หรือพิมพ์ข้อความในกลุ่มที่มีบอทอยู่แล้ว 1 ครั้ง โดยเปิด Use webhook ใน LINE Developers Console) หรือเพิ่ม Group ID ด้วยตนเองด้านล่างครับ
                     </p>
                   </div>
                 ) : (
@@ -539,6 +581,24 @@ export default function LineSummarySettingsPage() {
                     })}
                   </div>
                 )}
+
+                {/* Manual Add Group ID fallback */}
+                <div className="pt-3 border-t border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row gap-2">
+                  <input
+                    value={manualGroupId}
+                    onChange={(e) => setManualGroupId(e.target.value)}
+                    placeholder="เพิ่มด้วย Group ID เอง (เช่น C1234abcd...)"
+                    className="input-field font-mono text-xs flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddManualGroup}
+                    disabled={addingManualGroup || !manualGroupId.trim()}
+                    className="px-3.5 py-2 text-xs font-bold bg-gray-900 dark:bg-gray-700 hover:bg-gray-800 text-white rounded-xl transition-colors disabled:opacity-40 shrink-0"
+                  >
+                    {addingManualGroup ? "กำลังเพิ่ม..." : "+ เพิ่มกลุ่ม"}
+                  </button>
+                </div>
               </div>
 
               {/* Morning Card */}
