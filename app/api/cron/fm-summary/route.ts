@@ -239,7 +239,9 @@ function buildFlexContents(params: {
               action: {
                 type: "uri",
                 label: (buttonLabel || "ดูรายละเอียดใบงาน FM").slice(0, 40),
-                uri: fmUrl,
+                uri: fmUrl.includes("?")
+                  ? `${fmUrl}&openExternalBrowser=1`
+                  : `${fmUrl}?openExternalBrowser=1`,
               },
             },
           ],
