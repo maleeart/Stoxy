@@ -2,20 +2,21 @@ name: FM Daily LINE Summary
 
 on:
   schedule:
-    # 08:30 Asia/Bangkok (UTC+7) -> 01:30 UTC
-    - cron: "30 1 * * *"
-    # 17:00 Asia/Bangkok (UTC+7) -> 10:00 UTC
-    - cron: "0 10 * * *"
+    # Run every 30 mins during Morning (07:00-11:30 ICT -> 00:00-04:30 UTC)
+    # and Evening (15:00-20:30 ICT -> 08:00-13:30 UTC)
+    # The API checks settings/line_summary in Firestore for exact configured morningTime & eveningTime.
+    - cron: "0,30 0-4,8-13 * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: "Summary mode (morning or evening)"
+        description: "Summary mode (morning, evening, or auto)"
         required: true
         default: "morning"
         type: choice
         options:
           - morning
           - evening
+          - auto
 
 jobs:
   send-summary:
@@ -24,7 +25,7 @@ jobs:
       STOXY_APP_URL: ${{ secrets.STOXY_APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
     steps:
-      - name: Determine mode and trigger LINE summary
+      - name: Trigger LINE FM summary
         run: |
           if [ -z "$STOXY_APP_URL" ]; then
             echo "STOXY_APP_URL secret is not set; skipping."
@@ -33,12 +34,7 @@ jobs:
 
           MODE="${{ github.event.inputs.mode }}"
           if [ -z "$MODE" ]; then
-            HOUR_UTC=$(date -u +%H)
-            if [ "$HOUR_UTC" -lt 6 ]; then
-              MODE="morning"
-            else
-              MODE="evening"
-            fi
+            MODE="auto"
           fi
 
           URL="${STOXY_APP_URL%/}/api/cron/fm-summary?mode=${MODE}"

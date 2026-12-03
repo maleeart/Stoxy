@@ -5,7 +5,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/hooks/useAuth";
 import {
   MapPin, Camera, Tag, RefreshCw, UserCheck, Wrench,
-  History, Scale, Hash, Binary,
+  History, Scale, Hash, Binary, Bell,
 } from "lucide-react";
 
 const REF_ITEMS = [
@@ -15,6 +15,7 @@ const REF_ITEMS = [
 ];
 
 const ADMIN_TOOLS = [
+  { href: "/settings/line",                icon: <Bell className="w-4 h-4" />,      label: "แจ้งเตือน LINE (ใบงาน FM)",   desc: "ตั้งเวลาส่ง เนื้อหา กลุ่มสถานะ และทดสอบส่งเข้า LINE" },
   { href: "/inventory/add-photos",         icon: <Camera className="w-4 h-4" />,    label: "เพิ่มรูปอุปกรณ์",              desc: "อัปโหลดรูปภาพให้แต่ละรายการในคลัง" },
   { href: "/inventory/set-categories",     icon: <Tag className="w-4 h-4" />,       label: "ตั้งหมวดหมู่รายการ",           desc: "กำหนดหมวดหมู่ใหม่ทีละรายการ" },
   { href: "/inventory/migrate-categories", icon: <RefreshCw className="w-4 h-4" />, label: "Migrate หมวดหมู่",             desc: "อัปเดตหมวดหมู่เก่าให้เป็นโครงสร้างใหม่" },
