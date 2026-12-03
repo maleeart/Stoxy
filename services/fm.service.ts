@@ -100,6 +100,21 @@ export async function updateFMWorkOrder(
   });
 }
 
+function buildAutoPerformerPatch(
+  wo: FMWorkOrder,
+  now: Timestamp,
+  actor?: { id?: string; name?: string; department?: string }
+): Record<string, any> {
+  const name = actor?.name?.trim();
+  if (wo.assignedTechnicianName || !name) return {};
+  return {
+    assignedTechnicianName: name,
+    ...(actor?.id ? { assignedTechnicianId: actor.id } : {}),
+    ...(actor?.department ? { assignedDepartment: actor.department } : {}),
+    assignedDate: now,
+  };
+}
+
 export async function submitFMWorkOrderItems(
   id: string,
   items: FMWorkOrderItem[],
@@ -113,23 +128,19 @@ export async function submitFMWorkOrderItems(
   const wo = snap.data() as FMWorkOrder;
 
   const now = Timestamp.now();
-  const updateData: Record<string, any> = {
+  await updateDoc(ref, {
     items,
     status: "pending_review",
     submittedBy: submitterId,
     submittedByName: submitterName,
     submittedAt: now,
     updatedAt: now,
-  };
-  if (!wo.assignedTechnicianName) {
-    updateData.assignedTechnicianName = submitterName;
-    updateData.assignedTechnicianId = submitterId;
-    if (submitterDepartment) {
-      updateData.assignedDepartment = submitterDepartment;
-    }
-    updateData.assignedDate = now;
-  }
-  await updateDoc(ref, updateData);
+    ...buildAutoPerformerPatch(wo, now, {
+      id: submitterId,
+      name: submitterName,
+      department: submitterDepartment,
+    }),
+  });
 
   const itemCount = items.reduce((s, i) => s + i.quantity, 0);
   notifyLine(
@@ -150,17 +161,15 @@ export async function updateFMWorkOrderItems(
   const wo = snap.data() as FMWorkOrder;
 
   const now = Timestamp.now();
-  const updateData: Record<string, any> = {
+  await updateDoc(ref, {
     items,
     updatedAt: now,
-  };
-  if (!wo.assignedTechnicianName && updaterName) {
-    updateData.assignedTechnicianName = updaterName;
-    if (updaterId) updateData.assignedTechnicianId = updaterId;
-    if (updaterDepartment) updateData.assignedDepartment = updaterDepartment;
-    updateData.assignedDate = now;
-  }
-  await updateDoc(ref, updateData);
+    ...buildAutoPerformerPatch(wo, now, {
+      id: updaterId,
+      name: updaterName,
+      department: updaterDepartment,
+    }),
+  });
 }
 
 export async function approveFMWorkOrder(
@@ -291,7 +300,8 @@ export async function setFMWorkOrderWaitingParts(
   userId: string,
   userName: string,
   reason?: string,
-  repDocNumber?: string
+  repDocNumber?: string,
+  userDepartment?: string
 ): Promise<void> {
   const ref = doc(db, COL, id);
   const snap = await getDoc(ref);
@@ -312,6 +322,11 @@ export async function setFMWorkOrderWaitingParts(
           waitingPartsAt: now,
         }
       : {}),
+    ...buildAutoPerformerPatch(wo, now, {
+      id: userId,
+      name: userName,
+      department: userDepartment,
+    }),
     updatedAt: now,
   });
 
@@ -352,7 +367,7 @@ export async function completeFMWorkOrderWithoutItems(
   const wo = snap.data() as FMWorkOrder;
 
   const now = Timestamp.now();
-  const updateData: Record<string, any> = {
+  await updateDoc(ref, {
     items: [],
     status: "pending_review",
     completedWithoutItems: true,
@@ -361,16 +376,12 @@ export async function completeFMWorkOrderWithoutItems(
     submittedAt: now,
     updatedAt: now,
     ...(notes ? { notes: wo.notes ? `${wo.notes}\n[ดำเนินการแล้ว (ไม่เบิกของ)]: ${notes}` : `[ดำเนินการแล้ว (ไม่เบิกของ)]: ${notes}` } : {}),
-  };
-  if (!wo.assignedTechnicianName) {
-    updateData.assignedTechnicianName = userName;
-    updateData.assignedTechnicianId = userId;
-    if (userDepartment) {
-      updateData.assignedDepartment = userDepartment;
-    }
-    updateData.assignedDate = now;
-  }
-  await updateDoc(ref, updateData);
+    ...buildAutoPerformerPatch(wo, now, {
+      id: userId,
+      name: userName,
+      department: userDepartment,
+    }),
+  });
 
   notifyLine(
     `🔔 ดำเนินการแล้ว (ไม่เบิกของ) ใบงาน FM-${wo.workOrderNumber} รอตรวจสอบ\nเรื่อง: ${wo.title}\nผู้ดำเนินการ: ${wo.assignedTechnicianName || userName}\nสถานะ: ช่างดำเนินการแล้วโดยไม่ใช้อุปกรณ์ รอผู้ดูแลตรวจสอบและอนุมัติ`
@@ -654,6 +665,60 @@ export async function clearFMWorkOrdersPerformer(onlyUncompleted: boolean = true
   return count;
 }
 
+export async function backfillCompletedFMWorkOrdersPerformer(): Promise<number> {
+  const snap = await getDocs(collection(db, COL));
+  const batch = writeBatch(db);
+  const now = Timestamp.now();
+  let count = 0;
+
+  for (const docSnap of snap.docs) {
+    const data = docSnap.data() as FMWorkOrder & {
+      completedBy?: string;
+      completedByName?: string;
+      completedAt?: Timestamp;
+    };
+    if (data.status !== "completed" || data.assignedTechnicianName?.trim()) {
+      continue;
+    }
+
+    const fallbackName =
+      data.completedByName?.trim() ||
+      data.submittedByName?.trim() ||
+      data.waitingPartsByName?.trim() ||
+      data.approvedByName?.trim() ||
+      data.assignorName?.trim();
+
+    if (!fallbackName) continue;
+
+    const fallbackId =
+      data.completedBy ||
+      data.submittedBy ||
+      data.waitingPartsBy ||
+      data.approvedBy;
+
+    const fallbackDate =
+      data.completedAt ||
+      data.submittedAt ||
+      data.waitingPartsAt ||
+      data.approvedAt ||
+      data.createdAt ||
+      now;
+
+    batch.update(doc(db, COL, docSnap.id), {
+      assignedTechnicianName: fallbackName,
+      ...(fallbackId ? { assignedTechnicianId: fallbackId } : {}),
+      assignedDate: fallbackDate,
+      updatedAt: now,
+    });
+    count++;
+  }
+
+  if (count > 0) {
+    await batch.commit();
+  }
+  return count;
+}
+
 export async function clearSingleFMWorkOrderPerformer(id: string): Promise<void> {
   const ref = doc(db, COL, id);
   await updateDoc(ref, {
@@ -717,6 +782,7 @@ export async function saveFMWorkOrderCompletion(
     completionImages?: string[];
     completedBy?: string;
     completedByName?: string;
+    completedByDepartment?: string;
   }
 ): Promise<void> {
   const ref = doc(db, COL, id);
@@ -727,6 +793,11 @@ export async function saveFMWorkOrderCompletion(
   const now = Timestamp.now();
   const updateData: Record<string, any> = {
     updatedAt: now,
+    ...buildAutoPerformerPatch(wo, now, {
+      id: data.completedBy,
+      name: data.completedByName || data.completedBy,
+      department: data.completedByDepartment,
+    }),
   };
 
   if (data.completionDetails !== undefined) {

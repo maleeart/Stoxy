@@ -133,6 +133,7 @@ export default function FMWorkOrderDetailPage() {
           completionImages: finalImages,
           completedBy: stoxyUser?.uid,
           completedByName: stoxyUser?.displayName || stoxyUser?.nickname || "ช่างผู้ดำเนินการ",
+          completedByDepartment: stoxyUser?.department,
         });
       }
       await submitFMWorkOrderItems(
@@ -157,9 +158,9 @@ export default function FMWorkOrderDetailPage() {
       updateFMWorkOrderItems(
         id,
         customItems ?? workingItems,
-        isAdmin ? undefined : stoxyUser?.uid,
-        isAdmin ? undefined : (stoxyUser?.displayName || stoxyUser?.nickname || "ช่างผู้ดำเนินการ"),
-        isAdmin ? undefined : stoxyUser?.department
+        stoxyUser?.uid,
+        stoxyUser?.displayName || stoxyUser?.nickname || "ผู้ดำเนินการ",
+        stoxyUser?.department
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["fm_workorder", id] });
@@ -247,7 +248,8 @@ export default function FMWorkOrderDetailPage() {
         stoxyUser?.uid ?? "",
         stoxyUser?.displayName || stoxyUser?.nickname || "ช่างผู้รับผิดชอบ",
         reason,
-        repNumber
+        repNumber,
+        stoxyUser?.department
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["fm_workorder", id] });
@@ -290,6 +292,7 @@ export default function FMWorkOrderDetailPage() {
           completionImages: finalImages,
           completedBy: stoxyUser?.uid,
           completedByName: stoxyUser?.displayName || stoxyUser?.nickname || "ผู้ดำเนินการ",
+          completedByDepartment: stoxyUser?.department,
         });
       }
       await completeFMWorkOrderWithoutItems(
@@ -749,6 +752,7 @@ export default function FMWorkOrderDetailPage() {
         completionImages: finalImages,
         completedBy: stoxyUser?.uid,
         completedByName: stoxyUser?.displayName || stoxyUser?.nickname || "ผู้ดำเนินการ",
+        completedByDepartment: stoxyUser?.department,
       });
     },
     onSuccess: () => {

@@ -4,7 +4,12 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { MobileHeader } from "@/components/layout/MobileHeader";
-import { getFMWorkOrders, createFMWorkOrder, clearFMWorkOrdersPerformer } from "@/services/fm.service";
+import {
+  getFMWorkOrders,
+  createFMWorkOrder,
+  clearFMWorkOrdersPerformer,
+  backfillCompletedFMWorkOrdersPerformer,
+} from "@/services/fm.service";
 import { useAuth } from "@/hooks/useAuth";
 import {
   Wrench, Plus, Search, Clock, CheckCircle2, AlertTriangle,
@@ -73,6 +78,7 @@ export default function FMWorkOrdersPage() {
   const [sortBy, setSortBy] = useState<SortOption>("status_date_desc");
   const [workTypeFilter, setWorkTypeFilter] = useState<string>("all");
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
+  const [backfillingPerformer, setBackfillingPerformer] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Create Form State
@@ -479,6 +485,21 @@ export default function FMWorkOrdersPage() {
       return numA.localeCompare(numB, undefined, { numeric: true, sensitivity: "base" });
     });
 
+  const missingPerformerCompletedCount = isAdmin
+    ? workOrders.filter(
+        (w) =>
+          w.status === "completed" &&
+          !w.assignedTechnicianName?.trim() &&
+          Boolean(
+            (w as any).completedByName ||
+              w.submittedByName ||
+              w.waitingPartsByName ||
+              w.approvedByName ||
+              w.assignorName
+          )
+      ).length
+    : 0;
+
   const hasActiveFilters =
     Boolean(search.trim()) ||
     tab !== "pending" ||
@@ -748,6 +769,34 @@ export default function FMWorkOrdersPage() {
             </button>
           )}
         </div>
+
+        {missingPerformerCompletedCount > 0 && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs">
+              <span className="text-amber-800 dark:text-amber-200 font-medium">
+                พบใบงานเสร็จสิ้น <strong>{missingPerformerCompletedCount}</strong> รายการที่ยังไม่มีชื่อผู้ดำเนินการ
+              </span>
+              <button
+                type="button"
+                disabled={backfillingPerformer}
+                onClick={async () => {
+                  setBackfillingPerformer(true);
+                  try {
+                    const updated = await backfillCompletedFMWorkOrdersPerformer();
+                    await qc.invalidateQueries({ queryKey: ["fm_workorders"] });
+                    toast.success(`อัปเดตชื่อผู้ดำเนินการย้อนหลัง ${updated} ใบงานเรียบร้อยแล้ว`);
+                  } catch {
+                    toast.error("อัปเดตข้อมูลย้อนหลังไม่สำเร็จ");
+                  } finally {
+                    setBackfillingPerformer(false);
+                  }
+                }}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-60 flex items-center gap-1"
+              >
+                {backfillingPerformer && <Loader2 className="w-3 h-3 animate-spin" />}
+                เติมชื่อย้อนหลัง
+              </button>
+            </div>
+          )}
 
         {/* Results summary bar */}
         <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 px-1">
