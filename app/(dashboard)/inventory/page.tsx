@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { AnimatePresence } from "framer-motion";
 import { formatDate, cn } from "@/lib/utils";
 import type { InventoryItem, ItemStatus } from "@/types";
+import { WORK_TYPE_OPTIONS, getItemWorkType } from "@/types";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { AddItemDialog } from "@/components/inventory/AddItemDialog";
@@ -51,9 +52,24 @@ const CATEGORIES = [
   { id: "tools", label: "เครื่องมือช่าง" },
   { id: "safety", label: "PPE" },
   { id: "electrical_parts", label: "อุปกรณ์ไฟฟ้า" },
+  { id: "hvac_parts", label: "อุปกรณ์ระบบปรับอากาศ" },
+  { id: "plumbing_parts", label: "อุปกรณ์ประปา" },
   { id: "cable", label: "สายและท่อ" },
   { id: "spareparts", label: "อะไหล่และวัสดุ" },
 ];
+
+function getWorkTypeBadgeClass(workType: string): string {
+  if (workType.includes("ปรับอากาศ") || workType.includes("แอร์")) {
+    return "bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300";
+  }
+  if (workType.includes("ประปา")) {
+    return "bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300";
+  }
+  if (workType.includes("ไฟฟ้า")) {
+    return "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300";
+  }
+  return "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300";
+}
 
 export default function InventoryPage() {
   const { stoxyUser } = useAuth();
@@ -62,6 +78,7 @@ export default function InventoryPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<ItemStatus | "all">("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [workTypeFilter, setWorkTypeFilter] = useState("all");
   const [sorting, setSorting] = useState<SortingState>([]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -72,6 +89,9 @@ export default function InventoryPage() {
 
   const filtered = useMemo(() => {
     let result = items;
+    if (workTypeFilter !== "all") {
+      result = result.filter((i) => getItemWorkType(i) === workTypeFilter);
+    }
     if (statusFilter !== "all") result = result.filter((i) => i.status === statusFilter);
     if (categoryFilter !== "all") result = result.filter((i) => i.categoryId === categoryFilter);
     if (!search) return result;
@@ -83,7 +103,7 @@ export default function InventoryPage() {
         i.serialNumber?.toLowerCase().includes(lower) ||
         i.brand?.toLowerCase().includes(lower)
     );
-  }, [items, search, statusFilter, categoryFilter]);
+  }, [items, search, statusFilter, categoryFilter, workTypeFilter]);
 
   async function handleDelete() {
     if (!deleteTarget) return;
@@ -153,6 +173,19 @@ export default function InventoryPage() {
             </div>
           </div>
         ),
+      },
+      {
+        id: "workType",
+        accessorFn: (row) => getItemWorkType(row),
+        header: "ประเภทงาน",
+        cell: ({ getValue }) => {
+          const wt = getValue() as string;
+          return (
+            <span className={cn("text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap", getWorkTypeBadgeClass(wt))}>
+              {wt}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "categoryName",
@@ -265,7 +298,7 @@ export default function InventoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div>
           <h2 className="text-lg font-bold text-gray-900 dark:text-white">
-            คลังอุปกรณ์ไฟฟ้า
+            {workTypeFilter === "all" ? "คลังอุปกรณ์" : `คลังอุปกรณ์ (${workTypeFilter})`}
           </h2>
           <p className="text-sm text-gray-500">
             {filtered.length.toLocaleString("th-TH")} รายการ
@@ -315,7 +348,7 @@ export default function InventoryPage() {
             className="w-full pl-9 pr-4 py-2 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all"
           />
         </div>
-        {/* Status + Category */}
+        {/* Status + WorkType + Category */}
         <div className="flex gap-2 flex-wrap items-center">
           {statusFilters.map((f) => (
             <button
@@ -331,20 +364,37 @@ export default function InventoryPage() {
               {f.label}
             </button>
           ))}
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className={cn(
-              "ml-auto px-3 py-1.5 text-xs font-medium rounded-xl border transition-all appearance-none cursor-pointer",
-              categoryFilter !== "all"
-                ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700"
-            )}
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c.id} value={c.id}>{c.label}</option>
-            ))}
-          </select>
+          <div className="ml-auto flex items-center gap-2 flex-wrap">
+            <select
+              value={workTypeFilter}
+              onChange={(e) => setWorkTypeFilter(e.target.value)}
+              className={cn(
+                "px-3 py-1.5 text-xs font-medium rounded-xl border transition-all appearance-none cursor-pointer",
+                workTypeFilter !== "all"
+                  ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                  : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700"
+              )}
+            >
+              <option value="all">ประเภทงาน: ทั้งหมด</option>
+              {WORK_TYPE_OPTIONS.map((wt) => (
+                <option key={wt} value={wt}>{wt}</option>
+              ))}
+            </select>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className={cn(
+                "px-3 py-1.5 text-xs font-medium rounded-xl border transition-all appearance-none cursor-pointer",
+                categoryFilter !== "all"
+                  ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                  : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700"
+              )}
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>{c.label}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -405,6 +455,9 @@ export default function InventoryPage() {
                         </div>
                         <div className="flex items-center gap-2 flex-wrap mb-2">
                           <span className="font-mono text-xs font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 rounded">{item.code}</span>
+                          <span className={cn("text-[11px] font-medium px-2 py-0.5 rounded-full", getWorkTypeBadgeClass(getItemWorkType(item)))}>
+                            {getItemWorkType(item)}
+                          </span>
                           {item.categoryName && <span className="text-xs text-gray-400">{item.categoryName}</span>}
                           {item.locationName && <span className="text-xs text-gray-400">· {item.locationName}</span>}
                         </div>

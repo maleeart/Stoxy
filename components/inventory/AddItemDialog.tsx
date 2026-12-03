@@ -14,6 +14,7 @@ import { getLocations, addLocation } from "@/services/locations.service";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { compressImages } from "@/lib/compress";
+import { WORK_TYPE_OPTIONS, teamToWorkType } from "@/types";
 
 const DEFAULT_UNITS = ["อัน", "ชุด", "ตัว", "ม้วน", "เส้น", "แผ่น", "กล่อง", "ถุง", "คู่", "ชิ้น", "ขวด"];
 
@@ -29,6 +30,7 @@ const schema = z.object({
   model: z.string().optional(),
   serialNumber: z.string().optional(),
   unit: z.string().optional(),
+  workType: z.string().min(1, "กรุณาเลือกประเภทงาน"),
   categoryId: z.string().min(1, "กรุณาเลือกหมวดหมู่"),
   locationId: z.string().min(1, "กรุณาระบุสถานที่"),
   quantity: z.coerce.number().min(1, "จำนวนต้องมากกว่า 0"),
@@ -54,12 +56,15 @@ const CATEGORY_LABEL: Record<string, string> = {
   tools: "เครื่องมือช่าง",
   safety: "อุปกรณ์ PPE",
   electrical_parts: "อุปกรณ์ไฟฟ้า",
+  hvac_parts: "อุปกรณ์ระบบปรับอากาศ",
+  plumbing_parts: "อุปกรณ์ประปา",
   cable: "สายและท่อร้อยสาย",
   spareparts: "อะไหล่และวัสดุ",
 };
 
 const DEFAULT_VALUES = {
   code: "",
+  workType: "งานไฟฟ้า",
   quantity: 1,
   minStockLevel: 1,
 };
@@ -73,7 +78,8 @@ export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
   const [unitOptions, setUnitOptions] = useState<string[]>(DEFAULT_UNITS);
   const [prefixes, setPrefixes] = useState<Record<string, string>>({
     meter: "MTR", tools: "TLS", safety: "SFT",
-    electrical_parts: "ELP", cable: "CBL", spareparts: "SPR",
+    electrical_parts: "ELP", hvac_parts: "HVC", plumbing_parts: "PLB",
+    cable: "CBL", spareparts: "SPR",
   });
   const [customLocation, setCustomLocation] = useState("");
   const [customLocationError, setCustomLocationError] = useState(false);
@@ -104,7 +110,10 @@ export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
   // Reset form when dialog opens/closes
   useEffect(() => {
     if (open) {
-      reset(DEFAULT_VALUES);
+      reset({
+        ...DEFAULT_VALUES,
+        workType: stoxyUser?.technicianTeam ? teamToWorkType(stoxyUser.technicianTeam) : "งานไฟฟ้า",
+      });
       setActiveTab("basic");
       setCustomLocation("");
       setCustomLocationError(false);
@@ -112,7 +121,7 @@ export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
       setPhotoFiles([]);
       setPhotoPreviews([]);
     }
-  }, [open, reset]);
+  }, [open, reset, stoxyUser?.technicianTeam]);
 
   const categoryId = watch("categoryId");
   const locationId = watch("locationId");
@@ -204,7 +213,7 @@ export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
                   <h2 className="text-base font-semibold text-gray-900 dark:text-white">
                     เพิ่มอุปกรณ์ใหม่
                   </h2>
-                  <p className="text-xs text-gray-500">กรอกข้อมูลอุปกรณ์ไฟฟ้า</p>
+                  <p className="text-xs text-gray-500">กรอกข้อมูลอุปกรณ์และวัสดุ</p>
                 </div>
               </div>
               <button
@@ -317,6 +326,21 @@ export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                          ประเภทงาน / ระบบ *
+                        </label>
+                        <select {...register("workType")} className="input-field">
+                          {WORK_TYPE_OPTIONS.map((wt) => (
+                            <option key={wt} value={wt}>{wt}</option>
+                          ))}
+                        </select>
+                        {errors.workType && (
+                          <p className="text-xs text-red-500 mt-1">
+                            {errors.workType.message}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                           หมวดหมู่ *
                         </label>
                         <select {...register("categoryId")} className="input-field">
@@ -328,6 +352,8 @@ export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
                           </optgroup>
                           <optgroup label="— เบิก —">
                             <option value="electrical_parts">อุปกรณ์ไฟฟ้า</option>
+                            <option value="hvac_parts">อุปกรณ์ระบบปรับอากาศ</option>
+                            <option value="plumbing_parts">อุปกรณ์ประปา</option>
                             <option value="cable">สายและท่อร้อยสาย</option>
                             <option value="spareparts">อะไหล่และวัสดุ</option>
                           </optgroup>

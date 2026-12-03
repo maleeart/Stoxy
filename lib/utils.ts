@@ -66,6 +66,8 @@ const CATEGORY_PREFIX: Record<string, string> = {
   tools: "TLS",
   safety: "SFT",
   electrical_parts: "ELP",
+  hvac_parts: "HVC",
+  plumbing_parts: "PLB",
   cable: "CBL",
   spareparts: "SPR",
   // legacy — kept so old codes still resolve

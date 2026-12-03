@@ -16,6 +16,37 @@ export const TECHNICIAN_TEAMS = [
 ] as const;
 export type TechnicianTeam = (typeof TECHNICIAN_TEAMS)[number];
 
+export const WORK_TYPE_OPTIONS = [
+  "งานไฟฟ้า",
+  "งานระบบปรับอากาศ",
+  "งานประปา",
+  "งานทั่วไป / อื่นๆ",
+] as const;
+export type InventoryWorkType = (typeof WORK_TYPE_OPTIONS)[number];
+
+export function teamToWorkType(teamOrWorkType?: string | null): string {
+  const raw = (teamOrWorkType || "").trim();
+  if (!raw) return "งานไฟฟ้า";
+  if (raw.includes("ปรับอากาศ") || raw.includes("แอร์")) return "งานระบบปรับอากาศ";
+  if (raw.includes("ประปา")) return "งานประปา";
+  if (raw.includes("ไฟฟ้า")) return "งานไฟฟ้า";
+  if (raw.includes("ทั่วไป") || raw.includes("อื่นๆ")) return "งานทั่วไป / อื่นๆ";
+  return raw;
+}
+
+export function workTypeToTeam(workType?: string | null): string {
+  const raw = (workType || "").trim();
+  if (!raw) return "ทีมช่างไฟฟ้า";
+  if (raw.includes("ปรับอากาศ") || raw.includes("แอร์")) return "ทีมช่างปรับอากาศ";
+  if (raw.includes("ประปา")) return "ทีมช่างประปา";
+  if (raw.includes("ไฟฟ้า")) return "ทีมช่างไฟฟ้า";
+  return raw;
+}
+
+export function getItemWorkType(item?: { workType?: string } | null): string {
+  return item?.workType?.trim() || "งานไฟฟ้า";
+}
+
 export interface StoxyUser {
   uid: string;
   email: string;
@@ -95,6 +126,7 @@ export interface InventoryItem {
   qrCode?: string;
   barcode?: string;
   // Classification
+  workType?: string; // e.g. งานไฟฟ้า, งานระบบปรับอากาศ, งานประปา
   categoryId: string;
   categoryName?: string;
   tags?: string[];

@@ -16,12 +16,15 @@ import { getLocations, addLocation } from "@/services/locations.service";
 import { compressImages } from "@/lib/compress";
 import { adjustStock } from "@/services/inventory.service";
 import { generateItemCode } from "@/lib/utils";
+import { WORK_TYPE_OPTIONS, getItemWorkType } from "@/types";
 
 const CATEGORY_LABEL: Record<string, string> = {
   meter: "มิเตอร์และเครื่องวัด",
   tools: "เครื่องมือช่าง",
   safety: "อุปกรณ์ PPE",
   electrical_parts: "อุปกรณ์ไฟฟ้า",
+  hvac_parts: "อุปกรณ์ระบบปรับอากาศ",
+  plumbing_parts: "อุปกรณ์ประปา",
   cable: "สายและท่อร้อยสาย",
   spareparts: "อะไหล่และวัสดุ",
 };
@@ -41,6 +44,7 @@ const schema = z.object({
   model: z.string().optional(),
   serialNumber: z.string().optional(),
   unit: z.string().optional(),
+  workType: z.string().min(1, "กรุณาเลือกประเภทงาน"),
   categoryId: z.string().min(1, "กรุณาเลือกหมวดหมู่"),
   locationId: z.string().min(1, "กรุณาระบุสถานที่"),
   quantityAvailable: z.coerce.number().min(0, "จำนวนต้องไม่ติดลบ"),
@@ -62,7 +66,8 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
   const [unitOptions, setUnitOptions] = useState<string[]>(DEFAULT_UNITS);
   const [prefixes, setPrefixes] = useState<Record<string, string>>({
     meter: "MTR", tools: "TLS", safety: "SFT",
-    electrical_parts: "ELP", cable: "CBL", spareparts: "SPR",
+    electrical_parts: "ELP", hvac_parts: "HVC", plumbing_parts: "PLB",
+    cable: "CBL", spareparts: "SPR",
   });
   const [customLocation, setCustomLocation] = useState("");
   const [customLocationError, setCustomLocationError] = useState(false);
@@ -95,6 +100,7 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
       model: item.model ?? "",
       serialNumber: item.serialNumber ?? "",
       unit: item.unit ?? "",
+      workType: getItemWorkType(item),
       categoryId: item.categoryId,
       locationId: item.locationId,
       quantityAvailable: item.quantityAvailable ?? 0,
@@ -241,6 +247,16 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
               </div>
 
               <div>
+                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">ประเภทงาน / ระบบ *</label>
+                <select {...register("workType")} className="input-field">
+                  {WORK_TYPE_OPTIONS.map((wt) => (
+                    <option key={wt} value={wt}>{wt}</option>
+                  ))}
+                </select>
+                {errors.workType && <p className="text-xs text-red-500 mt-1">{errors.workType.message}</p>}
+              </div>
+
+              <div>
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">หมวดหมู่ *</label>
                 <select {...register("categoryId")} className="input-field">
                   <option value="">เลือกหมวดหมู่</option>
@@ -251,6 +267,8 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
                   </optgroup>
                   <optgroup label="— เบิก —">
                     <option value="electrical_parts">อุปกรณ์ไฟฟ้า</option>
+                    <option value="hvac_parts">อุปกรณ์ระบบปรับอากาศ</option>
+                    <option value="plumbing_parts">อุปกรณ์ประปา</option>
                     <option value="cable">สายและท่อร้อยสาย</option>
                     <option value="spareparts">อะไหล่และวัสดุ</option>
                   </optgroup>

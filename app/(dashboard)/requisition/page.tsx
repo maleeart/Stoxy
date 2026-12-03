@@ -31,11 +31,13 @@ const statusBadge = {
 const statusLabel = { pending: "รออนุมัติ", approved: "อนุมัติแล้ว", rejected: "ปฏิเสธ" };
 
 // เบิกได้: ของสิ้นเปลือง/ทดแทน — เครื่องมือ/มิเตอร์/PPE ใช้เมนูยืม
-const WITHDRAWABLE = new Set(["electrical_parts", "cable", "spareparts", "electrical", "others"]);
+const WITHDRAWABLE = new Set(["electrical_parts", "hvac_parts", "plumbing_parts", "cable", "spareparts", "electrical", "others"]);
 
 const CATEGORIES = [
   { id: "all", label: "ทั้งหมด" },
   { id: "electrical_parts", label: "อุปกรณ์ไฟฟ้า" },
+  { id: "hvac_parts", label: "อุปกรณ์ระบบปรับอากาศ" },
+  { id: "plumbing_parts", label: "อุปกรณ์ประปา" },
   { id: "cable", label: "สายและท่อ" },
   { id: "spareparts", label: "อะไหล่และวัสดุ" },
 ];

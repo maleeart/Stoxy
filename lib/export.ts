@@ -1,7 +1,7 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
-import type { InventoryItem, BorrowRecord, StockMovement, AuditSession, AuditItem, FMWorkOrder } from "@/types";
+import { getItemWorkType, type InventoryItem, type BorrowRecord, type StockMovement, type AuditSession, type AuditItem, type FMWorkOrder } from "@/types";
 import type { Requisition } from "@/services/requisition.service";
 
 // Load & register Sarabun (Thai) font into a jsPDF instance
@@ -99,7 +99,11 @@ async function renderContainedImage(
 }
 
 // ── PDF ───────────────────────────────────────────────────────
-export async function exportInventoryPDF(items: InventoryItem[], sortBy: "code" | "name" | "quantity" | "status" = "code") {
+export async function exportInventoryPDF(
+  items: InventoryItem[],
+  sortBy: "code" | "name" | "quantity" | "status" = "code",
+  workTypeLabel?: string
+) {
   const sorted = [...items].sort((a, b) => {
     if (sortBy === "name") return a.name.localeCompare(b.name, "th");
     if (sortBy === "quantity") return b.quantityAvailable - a.quantityAvailable;
@@ -110,24 +114,25 @@ export async function exportInventoryPDF(items: InventoryItem[], sortBy: "code" 
 
   // ── Page 1+: Summary table ────────────────────────────────
   doc.setFontSize(16);
-  doc.text("รายงานคลังอุปกรณ์ไฟฟ้า - Stoxy", 14, 15);
+  doc.text(workTypeLabel ? `รายงานคลังอุปกรณ์ (${workTypeLabel}) - Stoxy` : "รายงานคลังอุปกรณ์ - Stoxy", 14, 15);
   doc.setFontSize(10);
   doc.text(`วันที่พิมพ์: ${new Date().toLocaleDateString("th-TH")}  |  รายการทั้งหมด: ${sorted.length}`, 14, 22);
 
   autoTable(doc, {
     startY: 28,
-    head: [["รหัส", "ชื่ออุปกรณ์", "ยี่ห้อ", "หมวดหมู่", "คงเหลือ/ทั้งหมด", "หน่วย", "สถานะ", "สถานที่"]],
+    head: [["รหัส", "ชื่ออุปกรณ์", "ยี่ห้อ", "ประเภทงาน", "หมวดหมู่", "คงเหลือ/ทั้งหมด", "หน่วย", "สถานะ", "สถานที่"]],
     body: sorted.map((i) => [
       i.code,
       i.name,
       i.brand ?? "-",
+      getItemWorkType(i),
       i.categoryName ?? "-",
       `${i.quantityAvailable}/${i.quantity}`,
       i.unit ?? "-",
       statusLabel[i.status] ?? i.status,
       i.locationName ?? "-",
     ]),
-    styles: { font: "Sarabun", fontSize: 10 },
+    styles: { font: "Sarabun", fontSize: 9.5 },
     headStyles: { fillColor: [13, 33, 55], font: "Sarabun", fontStyle: "normal", textColor: 255 },
   });
 
@@ -192,36 +197,41 @@ export async function exportInventoryPDF(items: InventoryItem[], sortBy: "code" 
   doc.save(`stoxy-inventory-${dateStr()}.pdf`);
 }
 
-export async function exportBorrowsPDF(records: BorrowRecord[]) {
+export async function exportBorrowsPDF(
+  records: BorrowRecord[],
+  workTypeMap?: Map<string, string>,
+  workTypeLabel?: string
+) {
   const doc = await createDocWithThaiFont("landscape");
   doc.setFontSize(16);
-  doc.text("รายงานการยืม-คืนอุปกรณ์ - Stoxy", 14, 15);
+  doc.text(workTypeLabel ? `รายงานการยืม-คืนอุปกรณ์ (${workTypeLabel}) - Stoxy` : "รายงานการยืม-คืนอุปกรณ์ - Stoxy", 14, 15);
   doc.setFontSize(10);
-  doc.text(`วันที่พิมพ์: ${new Date().toLocaleDateString("th-TH")}`, 14, 22);
+  doc.text(`วันที่พิมพ์: ${new Date().toLocaleDateString("th-TH")}  |  ทั้งหมด ${records.length} รายการ`, 14, 22);
 
   autoTable(doc, {
     startY: 28,
-    head: [["รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ผู้ยืม", "แผนก", "วันที่ยืม", "กำหนดคืน", "สถานะ"]],
+    head: [["รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ประเภทงาน", "ผู้ยืม", "แผนก", "วันที่ยืม", "กำหนดคืน", "สถานะ"]],
     body: records.map((r) => [
       r.itemCode,
       r.itemName,
+      workTypeMap?.get(r.itemId) ?? "งานไฟฟ้า",
       r.borrowerName,
       r.borrowerDepartment ?? "-",
       r.borrowDate?.toDate().toLocaleDateString("th-TH") ?? "-",
       r.expectedReturnDate?.toDate().toLocaleDateString("th-TH") ?? "-",
       borrowStatusLabel[r.status] ?? r.status,
     ]),
-    styles: { font: "Sarabun", fontSize: 10 },
+    styles: { font: "Sarabun", fontSize: 9.5 },
     headStyles: { fillColor: [13, 33, 55], font: "Sarabun", fontStyle: "normal", textColor: 255 },
   });
 
   doc.save(`stoxy-borrows-${dateStr()}.pdf`);
 }
 
-export function exportBorrowsExcel(records: BorrowRecord[]) {
-  const headers = ["รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ผู้ยืม", "แผนก", "วันที่ยืม", "กำหนดคืน", "วันที่คืน", "สถานะ"];
+export function exportBorrowsExcel(records: BorrowRecord[], workTypeMap?: Map<string, string>) {
+  const headers = ["รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ประเภทงาน", "ผู้ยืม", "แผนก", "วันที่ยืม", "กำหนดคืน", "วันที่คืน", "สถานะ"];
   const rows = records.map((r) => [
-    r.itemCode, r.itemName, r.borrowerName, r.borrowerDepartment ?? "",
+    r.itemCode, r.itemName, workTypeMap?.get(r.itemId) ?? "งานไฟฟ้า", r.borrowerName, r.borrowerDepartment ?? "",
     r.borrowDate?.toDate().toLocaleDateString("th-TH") ?? "",
     r.expectedReturnDate?.toDate().toLocaleDateString("th-TH") ?? "",
     r.actualReturnDate?.toDate().toLocaleDateString("th-TH") ?? "",
@@ -233,39 +243,48 @@ export function exportBorrowsExcel(records: BorrowRecord[]) {
   saveExcel(wb, `stoxy-borrows-${dateStr()}.xlsx`);
 }
 
-export async function exportMovementsPDF(movements: StockMovement[]) {
+export async function exportMovementsPDF(
+  movements: StockMovement[],
+  workTypeMap?: Map<string, string>,
+  workTypeLabel?: string
+) {
   const doc = await createDocWithThaiFont("landscape");
   doc.setFontSize(16);
-  doc.text("ประวัติการเคลื่อนไหวสต็อก - Stoxy", 14, 15);
+  doc.text(workTypeLabel ? `ประวัติการเคลื่อนไหวสต็อก (${workTypeLabel}) - Stoxy` : "ประวัติการเคลื่อนไหวสต็อก - Stoxy", 14, 15);
   doc.setFontSize(10);
-  doc.text(`วันที่พิมพ์: ${new Date().toLocaleDateString("th-TH")}`, 14, 22);
+  doc.text(`วันที่พิมพ์: ${new Date().toLocaleDateString("th-TH")}  |  ทั้งหมด ${movements.length} รายการ`, 14, 22);
   autoTable(doc, {
     startY: 28,
-    head: [["วันที่", "รหัส", "ชื่ออุปกรณ์", "ประเภท", "ก่อน", "เปลี่ยนแปลง", "หลัง", "เหตุผล", "ผู้ดำเนินการ"]],
+    head: [["วันที่", "รหัส", "ชื่ออุปกรณ์", "ประเภทงาน", "ประเภท", "ก่อน", "เปลี่ยนแปลง", "หลัง", "เหตุผล", "ผู้ดำเนินการ"]],
     body: movements.map((m) => [
       m.createdAt?.toDate().toLocaleDateString("th-TH") ?? "",
       m.itemCode, m.itemName,
+      workTypeMap?.get(m.itemId) ?? "งานไฟฟ้า",
       movementTypeLabel[m.type] ?? m.type,
       m.quantityBefore, m.quantityChange, m.quantityAfter,
       m.reason ?? "", m.subjectName ?? m.performedByName,
     ]),
-    styles: { font: "Sarabun", fontSize: 9 },
+    styles: { font: "Sarabun", fontSize: 8.5 },
     headStyles: { fillColor: [13, 33, 55], font: "Sarabun", fontStyle: "normal", textColor: 255 },
   });
   doc.save(`stoxy-movements-${dateStr()}.pdf`);
 }
 
 // ── Excel ─────────────────────────────────────────────────────
-export function exportInventoryExcel(items: InventoryItem[], sortBy: "code" | "name" | "quantity" | "status" = "code") {
+export function exportInventoryExcel(
+  items: InventoryItem[],
+  sortBy: "code" | "name" | "quantity" | "status" = "code",
+  _workTypeLabel?: string
+) {
   const sorted = [...items].sort((a, b) => {
     if (sortBy === "name") return a.name.localeCompare(b.name, "th");
     if (sortBy === "quantity") return b.quantityAvailable - a.quantityAvailable;
     if (sortBy === "status") return a.status.localeCompare(b.status);
     return a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: "base" });
   });
-  const headers = ["รหัส", "ชื่ออุปกรณ์", "ยี่ห้อ", "รุ่น", "หมวดหมู่", "จำนวนทั้งหมด", "คงเหลือ", "ถูกยืม", "หน่วย", "สถานะ", "สถานที่", "ราคาซื้อ", "หมายเหตุ"];
+  const headers = ["รหัส", "ชื่ออุปกรณ์", "ยี่ห้อ", "รุ่น", "ประเภทงาน", "หมวดหมู่", "จำนวนทั้งหมด", "คงเหลือ", "ถูกยืม", "หน่วย", "สถานะ", "สถานที่", "ราคาซื้อ", "หมายเหตุ"];
   const rows = sorted.map((i) => [
-    i.code, i.name, i.brand ?? "", i.model ?? "", i.categoryName ?? "",
+    i.code, i.name, i.brand ?? "", i.model ?? "", getItemWorkType(i), i.categoryName ?? "",
     i.quantity, i.quantityAvailable, i.quantityBorrowed, i.unit ?? "",
     statusLabel[i.status] ?? i.status,
     i.locationName ?? "", i.purchasePrice ?? "", i.notes ?? "",
@@ -277,11 +296,12 @@ export function exportInventoryExcel(items: InventoryItem[], sortBy: "code" | "n
   saveExcel(wb, `stoxy-inventory-${dateStr()}.xlsx`);
 }
 
-export function exportMovementsExcel(movements: StockMovement[]) {
-  const headers = ["วันที่", "รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ประเภท", "ก่อน", "เปลี่ยนแปลง", "หลัง", "เหตุผล", "ผู้ดำเนินการ"];
+export function exportMovementsExcel(movements: StockMovement[], workTypeMap?: Map<string, string>) {
+  const headers = ["วันที่", "รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ประเภทงาน", "ประเภท", "ก่อน", "เปลี่ยนแปลง", "หลัง", "เหตุผล", "ผู้ดำเนินการ"];
   const rows = movements.map((m) => [
     m.createdAt?.toDate().toLocaleDateString("th-TH") ?? "",
     m.itemCode, m.itemName,
+    workTypeMap?.get(m.itemId) ?? "งานไฟฟ้า",
     movementTypeLabel[m.type] ?? m.type,
     m.quantityBefore, m.quantityChange, m.quantityAfter,
     m.reason ?? "",
@@ -294,18 +314,24 @@ export function exportMovementsExcel(movements: StockMovement[]) {
   saveExcel(wb, `stoxy-movements-${dateStr()}.xlsx`);
 }
 
-export async function exportRequisitionsPDF(reqs: Requisition[]) {
+export async function exportRequisitionsPDF(
+  reqs: Requisition[],
+  workTypeMap?: Map<string, string>,
+  workTypeLabel?: string
+) {
   const doc = await createDocWithThaiFont("landscape");
   doc.setFontSize(16);
-  doc.text("รายงานการเบิกวัสดุ - Stoxy", 14, 15);
+  doc.text(workTypeLabel ? `รายงานการเบิกวัสดุ (${workTypeLabel}) - Stoxy` : "รายงานการเบิกวัสดุ - Stoxy", 14, 15);
   doc.setFontSize(10);
-  doc.text(`วันที่พิมพ์: ${new Date().toLocaleDateString("th-TH")}`, 14, 22);
+  doc.text(`วันที่พิมพ์: ${new Date().toLocaleDateString("th-TH")}  |  ทั้งหมด ${reqs.length} รายการ`, 14, 22);
   autoTable(doc, {
     startY: 28,
-    head: [["วันที่", "รหัสอุปกรณ์", "ชื่ออุปกรณ์", "จำนวน", "ผู้เบิก", "วัตถุประสงค์", "สถานะ"]],
+    head: [["วันที่", "รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ประเภทงาน", "จำนวน", "ผู้เบิก", "วัตถุประสงค์", "สถานะ"]],
     body: reqs.map((r) => [
       r.createdAt?.toDate().toLocaleDateString("th-TH") ?? "",
-      r.itemCode, r.itemName, r.quantity,
+      r.itemCode, r.itemName,
+      workTypeMap?.get(r.itemId) ?? "งานไฟฟ้า",
+      r.quantity,
       r.requesterName, r.purpose,
       r.status === "approved" ? "อนุมัติ" : r.status === "rejected" ? "ปฏิเสธ" : "รออนุมัติ",
     ]),
@@ -315,11 +341,13 @@ export async function exportRequisitionsPDF(reqs: Requisition[]) {
   doc.save(`stoxy-requisitions-${dateStr()}.pdf`);
 }
 
-export function exportRequisitionsExcel(reqs: Requisition[]) {
-  const headers = ["วันที่", "รหัสอุปกรณ์", "ชื่ออุปกรณ์", "จำนวน", "ผู้เบิก", "วัตถุประสงค์", "สถานะ"];
+export function exportRequisitionsExcel(reqs: Requisition[], workTypeMap?: Map<string, string>) {
+  const headers = ["วันที่", "รหัสอุปกรณ์", "ชื่ออุปกรณ์", "ประเภทงาน", "จำนวน", "ผู้เบิก", "วัตถุประสงค์", "สถานะ"];
   const rows = reqs.map((r) => [
     r.createdAt?.toDate().toLocaleDateString("th-TH") ?? "",
-    r.itemCode, r.itemName, r.quantity,
+    r.itemCode, r.itemName,
+    workTypeMap?.get(r.itemId) ?? "งานไฟฟ้า",
+    r.quantity,
     r.requesterName, r.purpose,
     r.status === "approved" ? "อนุมัติ" : r.status === "rejected" ? "ปฏิเสธ" : "รออนุมัติ",
   ]);
@@ -486,7 +514,7 @@ export async function exportAuditPDF(session: AuditSession, inventoryItems: Inve
 
   autoTable(doc, {
     startY: 28,
-    head: [["รหัส", "ชื่ออุปกรณ์", "ยี่ห้อ", "หมวดหมู่", "สถานที่", "ยอดระบบเดิม", "ยอดตรวจนับ", "ผลต่าง", "หน่วย", "สถานะการนับ"]],
+    head: [["รหัส", "ชื่ออุปกรณ์", "ยี่ห้อ", "ประเภทงาน", "หมวดหมู่", "สถานที่", "ยอดระบบเดิม", "ยอดตรวจนับ", "ผลต่าง", "หน่วย", "สถานะการนับ"]],
     body: sorted.map((i) => {
       const inv = invMap.get(i.itemId) || inventoryItems.find((x) => x.code === i.itemCode);
       const actual = i.actualQuantity != null ? i.actualQuantity : "-";
@@ -504,6 +532,7 @@ export async function exportAuditPDF(session: AuditSession, inventoryItems: Inve
         i.itemCode,
         i.itemName,
         inv?.brand ?? "-",
+        inv ? getItemWorkType(inv) : "งานไฟฟ้า",
         inv?.categoryName ?? "-",
         inv?.locationName ?? "-",
         i.expectedQuantity,
@@ -513,18 +542,18 @@ export async function exportAuditPDF(session: AuditSession, inventoryItems: Inve
         statusText,
       ];
     }),
-    styles: { font: "Sarabun", fontSize: 9 },
+    styles: { font: "Sarabun", fontSize: 8.5 },
     headStyles: { fillColor: [13, 33, 55], font: "Sarabun", fontStyle: "normal", textColor: 255 },
     columnStyles: {
-      0: { cellWidth: 26 },
-      5: { halign: "center" },
+      0: { cellWidth: 24 },
       6: { halign: "center" },
       7: { halign: "center" },
       8: { halign: "center" },
       9: { halign: "center" },
+      10: { halign: "center" },
     },
     didParseCell: (data) => {
-      if (data.section === "body" && data.column.index === 7) {
+      if (data.section === "body" && data.column.index === 8) {
         const val = String(data.cell.raw);
         if (val.startsWith("+")) {
           data.cell.styles.textColor = [16, 149, 193];
@@ -653,6 +682,7 @@ export function exportAuditExcel(session: AuditSession, inventoryItems: Inventor
     "ชื่ออุปกรณ์",
     "ยี่ห้อ",
     "รุ่น",
+    "ประเภทงาน",
     "หมวดหมู่",
     "สถานที่",
     "ยอดระบบเดิม",
@@ -681,6 +711,7 @@ export function exportAuditExcel(session: AuditSession, inventoryItems: Inventor
       i.itemName,
       inv?.brand ?? "",
       inv?.model ?? "",
+      inv ? getItemWorkType(inv) : "งานไฟฟ้า",
       inv?.categoryName ?? "",
       inv?.locationName ?? "",
       i.expectedQuantity,
@@ -735,17 +766,22 @@ export function getFMReportStatus(wo: FMWorkOrder): string {
   return statusTh[wo.status] || wo.status;
 }
 
-export async function exportFMReportPDF(workOrders: FMWorkOrder[], monthYearStr?: string) {
+export async function exportFMReportPDF(workOrders: FMWorkOrder[], monthYearStr?: string, workTypeLabel?: string) {
   const doc = await createDocWithThaiFont("landscape");
 
   doc.setFontSize(16);
   doc.setTextColor(29, 78, 216); // #1D4ED8
-  doc.text("รายงานสรุปใบแจ้งงานซ่อม (FM) และอุปกรณ์ที่ใช้", 14, 15);
+  doc.text(workTypeLabel ? `รายงานสรุปใบแจ้งงานซ่อม (FM) - ${workTypeLabel}` : "รายงานสรุปใบแจ้งงานซ่อม (FM) และอุปกรณ์ที่ใช้", 14, 15);
 
   doc.setFontSize(9);
   doc.setTextColor(100, 116, 139);
-  const filterText = monthYearStr ? `รอบเดือน: ${monthYearStr} | ` : "";
-  doc.text(`${filterText}ข้อมูล ณ วันที่: ${new Date().toLocaleDateString("th-TH")} | ทั้งหมด ${workOrders.length} ใบงาน`, 14, 21);
+  const filterText = [
+    workTypeLabel ? `ประเภทงาน: ${workTypeLabel}` : "",
+    monthYearStr ? `รอบเดือน: ${monthYearStr}` : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
+  doc.text(`${filterText ? `${filterText} | ` : ""}ข้อมูล ณ วันที่: ${new Date().toLocaleDateString("th-TH")} | ทั้งหมด ${workOrders.length} ใบงาน`, 14, 21);
 
   // Preload any non-base64 images to base64 map before calling autoTable
   const imageMap = new Map<string, string>();

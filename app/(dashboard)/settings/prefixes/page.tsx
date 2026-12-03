@@ -12,17 +12,20 @@ import { toast } from "sonner";
 const REF = doc(db, "settings", "prefixes");
 
 const CATEGORIES = [
-  { id: "meter",           label: "มิเตอร์และเครื่องวัด" },
-  { id: "tools",           label: "เครื่องมือช่าง" },
-  { id: "safety",          label: "อุปกรณ์ PPE" },
-  { id: "electrical_parts",label: "อุปกรณ์ไฟฟ้า" },
-  { id: "cable",           label: "สายและท่อร้อยสาย" },
-  { id: "spareparts",      label: "อะไหล่และวัสดุ" },
+  { id: "meter",            label: "มิเตอร์และเครื่องวัด" },
+  { id: "tools",            label: "เครื่องมือช่าง" },
+  { id: "safety",           label: "อุปกรณ์ PPE" },
+  { id: "electrical_parts", label: "อุปกรณ์ไฟฟ้า" },
+  { id: "hvac_parts",       label: "อุปกรณ์ระบบปรับอากาศ" },
+  { id: "plumbing_parts",   label: "อุปกรณ์ประปา" },
+  { id: "cable",            label: "สายและท่อร้อยสาย" },
+  { id: "spareparts",       label: "อะไหล่และวัสดุ" },
 ];
 
 const HARDCODED: Record<string, string> = {
   meter: "MTR", tools: "TLS", safety: "SFT",
-  electrical_parts: "ELP", cable: "CBL", spareparts: "SPR",
+  electrical_parts: "ELP", hvac_parts: "HVC", plumbing_parts: "PLB",
+  cable: "CBL", spareparts: "SPR",
 };
 
 export default function PrefixesPage() {

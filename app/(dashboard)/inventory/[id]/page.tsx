@@ -118,6 +118,9 @@ export default function ItemDetailPage({ params }: { params: Promise<{ id: strin
                 <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${statusCfg.badge}`}>
                   {statusCfg.label}
                 </span>
+                <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300">
+                  {item.workType || "งานไฟฟ้า"}
+                </span>
               </div>
               <h1 className="text-xl font-bold text-gray-900 dark:text-white mt-1">{item.name}</h1>
               {(item.brand || item.model) && (

@@ -4,6 +4,7 @@ import {
   Package, CheckCircle, ArrowLeftRight, AlertTriangle,
   Clock, Activity, TrendingUp, PackageOpen, History,
   Search, ChevronRight, ShieldCheck, ScanLine, Wrench,
+  PackageSearch, Filter,
 } from "lucide-react";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import { useDashboardStats, useRecentMovements } from "@/hooks/useInventory";
@@ -22,12 +23,12 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
 } from "recharts";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useHasActiveAudit } from "@/hooks/useMyAuditSessions";
-import type { StockMovement } from "@/types";
+import { WORK_TYPE_OPTIONS, getItemWorkType, teamToWorkType, type StockMovement } from "@/types";
 
 const movementTypeLabel: Record<string, string> = {
   borrow: "ยืม", return: "คืน",
@@ -347,6 +348,7 @@ export default function DashboardPage() {
   const router = useRouter();
 
   const [chartDays, setChartDays] = useState<7 | 30>(7);
+  const [workTypeFilter, setWorkTypeFilter] = useState<string>("all");
   const { data: stats, isLoading: statsLoading } = useDashboardStats();
   const { data: movements = [], isLoading: movementsLoading } = useRecentMovements(500);
   const { data: items = [] } = useInventoryItems();
@@ -372,34 +374,112 @@ export default function DashboardPage() {
     staleTime: 1000 * 60 * 2,
   });
 
+  const itemWorkTypeMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of items) {
+      map.set(item.id, getItemWorkType(item));
+    }
+    return map;
+  }, [items]);
+
+  const availableWorkTypes = useMemo(() => {
+    const set = new Set<string>(WORK_TYPE_OPTIONS);
+    for (const item of items) set.add(getItemWorkType(item));
+    for (const fm of fmWorkOrders) set.add(teamToWorkType(fm.workType));
+    return Array.from(set);
+  }, [items, fmWorkOrders]);
+
+  const filteredItems = useMemo(() => {
+    if (workTypeFilter === "all") return items;
+    return items.filter((i) => getItemWorkType(i) === workTypeFilter);
+  }, [items, workTypeFilter]);
+
+  const filteredBorrows = useMemo(() => {
+    if (workTypeFilter === "all") return borrows;
+    return borrows.filter((b) => (itemWorkTypeMap.get(b.itemId) || "งานไฟฟ้า") === workTypeFilter);
+  }, [borrows, itemWorkTypeMap, workTypeFilter]);
+
+  const filteredRequisitions = useMemo(() => {
+    if (workTypeFilter === "all") return requisitions;
+    return requisitions.filter((r) => (itemWorkTypeMap.get(r.itemId) || "งานไฟฟ้า") === workTypeFilter);
+  }, [requisitions, itemWorkTypeMap, workTypeFilter]);
+
+  const filteredMovements = useMemo(() => {
+    if (workTypeFilter === "all") return movements;
+    return movements.filter((m) => (itemWorkTypeMap.get(m.itemId) || "งานไฟฟ้า") === workTypeFilter);
+  }, [movements, itemWorkTypeMap, workTypeFilter]);
+
+  const filteredFMOrders = useMemo(() => {
+    if (workTypeFilter === "all") return fmWorkOrders;
+    return fmWorkOrders.filter((f) => teamToWorkType(f.workType) === workTypeFilter);
+  }, [fmWorkOrders, workTypeFilter]);
+
   const now = new Date();
 
-  const pendingBorrows = borrows.filter((b) => b.status === "pending_approval");
-  const pendingReqs = requisitions.filter((r) => r.status === "pending");
-  const approvedReqsThisMonth = requisitions.filter((r) => {
+  const pendingBorrows = filteredBorrows.filter((b) => b.status === "pending_approval");
+  const pendingReqs = filteredRequisitions.filter((r) => r.status === "pending");
+  const approvedReqsThisMonth = filteredRequisitions.filter((r) => {
     if (r.status !== "approved") return false;
     const d = toDateSafe((r as any).approvedAt || (r as any).updatedAt || (r as any).createdAt);
     return d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
   });
-  const approvedFMThisMonth = fmWorkOrders.filter((f) => {
+  const approvedFMThisMonth = filteredFMOrders.filter((f) => {
     if (f.status !== "completed" || f.completedWithoutItems || !f.items?.length) return false;
     const d = toDateSafe((f as any).approvedAt || (f as any).updatedAt);
     return d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
   });
   const totalApprovedThisMonth = approvedReqsThisMonth.length + approvedFMThisMonth.length;
   const pendingAudits = auditSessions.filter((s) => s.status === "pending_approval");
-  const pendingFM = fmWorkOrders.filter((f) => f.status === "pending_review");
-  const overdueBorrows = borrows.filter(
+  const pendingFM = filteredFMOrders.filter((f) => f.status === "pending_review");
+  const overdueBorrows = filteredBorrows.filter(
     (b) => b.status === "borrowed" && isOverdue(b.expectedReturnDate)
   );
-  const lowStockItems = items.filter(
+  const lowStockItems = filteredItems.filter(
     (i) => i.quantityAvailable <= (i.minStockLevel ?? 0) && (i.minStockLevel ?? 0) > 0
   );
+
+  const borrowedQuantityDisplay =
+    workTypeFilter === "all"
+      ? (stats?.borrowedQuantity ?? 0)
+      : filteredItems.reduce((s, i) => s + (i.quantityBorrowed || 0), 0);
+
+  // FM status breakdown for filtered FM orders
+  const fmStatusCounts = useMemo(() => ({
+    total: filteredFMOrders.length,
+    pending: filteredFMOrders.filter((f) => f.status === "pending").length,
+    waiting_parts: filteredFMOrders.filter((f) => f.status === "waiting_parts").length,
+    pending_review: filteredFMOrders.filter((f) => f.status === "pending_review").length,
+    completed: filteredFMOrders.filter((f) => f.status === "completed").length,
+    rejected: filteredFMOrders.filter((f) => f.status === "rejected").length,
+  }), [filteredFMOrders]);
+
+  // Per-work-type breakdown (used when filter === "all" or to show comparison)
+  const workTypeBreakdown = useMemo(() => {
+    return availableWorkTypes
+      .map((wt) => {
+        const wtFM = fmWorkOrders.filter((f) => teamToWorkType(f.workType) === wt);
+        const wtItems = items.filter((i) => getItemWorkType(i) === wt);
+        const wtLowStock = wtItems.filter(
+          (i) => i.quantityAvailable <= (i.minStockLevel ?? 0) && (i.minStockLevel ?? 0) > 0
+        ).length;
+        return {
+          workType: wt,
+          fmTotal: wtFM.length,
+          fmPending: wtFM.filter((f) => f.status === "pending").length,
+          fmWaitingParts: wtFM.filter((f) => f.status === "waiting_parts").length,
+          fmPendingReview: wtFM.filter((f) => f.status === "pending_review").length,
+          fmCompleted: wtFM.filter((f) => f.status === "completed").length,
+          itemCount: wtItems.length,
+          lowStockCount: wtLowStock,
+        };
+      })
+      .filter((row) => row.fmTotal > 0 || row.itemCount > 0 || row.workType === "งานไฟฟ้า" || row.workType === "งานระบบปรับอากาศ");
+  }, [availableWorkTypes, fmWorkOrders, items]);
 
   const totalPending = pendingBorrows.length + pendingReqs.length + pendingAudits.length + pendingFM.length;
   const totalUrgent = overdueBorrows.length + pendingAudits.length + pendingFM.length;
 
-  const weeklyData = buildChartData(movements, requisitions, fmWorkOrders, chartDays);
+  const weeklyData = buildChartData(filteredMovements, filteredRequisitions, filteredFMOrders, chartDays);
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -418,18 +498,60 @@ export default function DashboardPage() {
 
   return (
     <AppShell title="หน้าหลัก">
-      {/* Greeting */}
-      <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <p className="text-sm text-gray-400 dark:text-gray-500">{greeting()}</p>
-        <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-          {stoxyUser?.nickname || stoxyUser?.displayName || "ผู้ดูแลระบบ"}
-          {totalUrgent > 0 && (
-            <span className="ml-2 text-sm font-semibold text-red-500 bg-red-50 dark:bg-red-900/30 px-2.5 py-0.5 rounded-full align-middle">
-              {totalUrgent} เร่งด่วน
+      {/* Greeting & Work Type Filter */}
+      <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-sm text-gray-400 dark:text-gray-500">{greeting()}</p>
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+              {stoxyUser?.nickname || stoxyUser?.displayName || "ผู้ดูแลระบบ"}
+              {totalUrgent > 0 && (
+                <span className="ml-2 text-sm font-semibold text-red-500 bg-red-50 dark:bg-red-900/30 px-2.5 py-0.5 rounded-full align-middle">
+                  {totalUrgent} เร่งด่วน
+                </span>
+              )}
+            </h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+              {workTypeFilter === "all"
+                ? "ภาพรวมระบบคลังและใบงาน (ทุกประเภทงาน)"
+                : `ภาพรวมระบบ: ${workTypeFilter}`}
+            </p>
+          </div>
+
+          {/* Work Type Filter Pills */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-semibold text-gray-400 dark:text-gray-500 flex items-center gap-1 mr-1">
+              <Filter className="w-3.5 h-3.5" /> ประเภทงาน:
             </span>
-          )}
-        </h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">ภาพรวมระบบคลังไฟฟ้า</p>
+            <button
+              type="button"
+              onClick={() => setWorkTypeFilter("all")}
+              className={cn(
+                "px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all",
+                workTypeFilter === "all"
+                  ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs"
+                  : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50"
+              )}
+            >
+              ทั้งหมด
+            </button>
+            {availableWorkTypes.map((wt) => (
+              <button
+                key={wt}
+                type="button"
+                onClick={() => setWorkTypeFilter(wt)}
+                className={cn(
+                  "px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all",
+                  workTypeFilter === wt
+                    ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs"
+                    : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50"
+                )}
+              >
+                {wt}
+              </button>
+            ))}
+          </div>
+        </div>
       </motion.div>
 
       {/* ── Pending actions ── */}
@@ -516,13 +638,133 @@ export default function DashboardPage() {
         </section>
       )}
 
+      {/* ── FM Work Orders Summary (Current Statuses + By Work Type) ── */}
+      <section className="mb-6">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
+              ยอดใบงาน FM ปัจจุบัน ({fmStatusCounts.total})
+            </h3>
+            {fmStatusCounts.rejected > 0 && (
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300">
+                ส่งกลับแก้ไข {fmStatusCounts.rejected}
+              </span>
+            )}
+          </div>
+          <button
+            onClick={() => router.push("/fm")}
+            className="flex items-center gap-1 text-xs font-semibold text-[#1D4ED8]"
+          >
+            ดูใบงาน FM <ChevronRight className="w-3 h-3" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+          <SummaryTile
+            label="รอดำเนินการ"
+            value={String(fmStatusCounts.pending)}
+            icon={<Clock className="w-4 h-4 text-amber-600 dark:text-amber-300" />}
+            bg="bg-amber-50 dark:bg-amber-950/50"
+            iconBg="bg-amber-100 dark:bg-amber-500/25"
+            accent="dark:ring-1 dark:ring-amber-500/40"
+            onClick={() => router.push("/fm")}
+          />
+          <SummaryTile
+            label="รอของ / จัดซื้อ"
+            value={String(fmStatusCounts.waiting_parts)}
+            icon={<PackageSearch className="w-4 h-4 text-orange-600 dark:text-orange-300" />}
+            bg="bg-orange-50 dark:bg-orange-950/50"
+            iconBg="bg-orange-100 dark:bg-orange-500/25"
+            accent="dark:ring-1 dark:ring-orange-500/40"
+            onClick={() => router.push("/fm")}
+          />
+          <SummaryTile
+            label="รอตรวจสอบ"
+            value={String(fmStatusCounts.pending_review)}
+            icon={<Wrench className="w-4 h-4 text-purple-600 dark:text-purple-300" />}
+            bg="bg-purple-50 dark:bg-purple-950/50"
+            iconBg="bg-purple-100 dark:bg-purple-500/25"
+            accent="dark:ring-1 dark:ring-purple-500/40"
+            onClick={() => router.push("/fm")}
+          />
+          <SummaryTile
+            label="เสร็จสิ้น"
+            value={String(fmStatusCounts.completed)}
+            icon={<CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />}
+            bg="bg-emerald-50 dark:bg-emerald-950/50"
+            iconBg="bg-emerald-100 dark:bg-emerald-500/25"
+            accent="dark:ring-1 dark:ring-emerald-500/40"
+            onClick={() => router.push("/fm")}
+          />
+        </div>
+
+        {/* Breakdown by Work Type (shown when filter is 'all') */}
+        {workTypeFilter === "all" && workTypeBreakdown.length > 0 && (
+          <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-bold text-gray-700 dark:text-gray-200">
+                สรุปแยกตามประเภทงาน (คลิกเพื่อกรองหน้าหลัก)
+              </p>
+              <span className="text-[11px] text-gray-400">{workTypeBreakdown.length} ประเภทงาน</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {workTypeBreakdown.map((wt) => (
+                <button
+                  key={wt.workType}
+                  type="button"
+                  onClick={() => setWorkTypeFilter(wt.workType)}
+                  className="text-left p-3.5 rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 transition-all active:scale-[0.99]"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-bold text-gray-900 dark:text-white truncate">
+                      {wt.workType}
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-[#1D4ED8] dark:text-blue-300 shrink-0">
+                      FM {wt.fmTotal} ใบงาน
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 text-center mb-2">
+                    <div className="bg-white dark:bg-gray-800 rounded-lg py-1 px-1 border border-gray-100 dark:border-gray-700/60">
+                      <p className="text-xs font-bold text-amber-600 dark:text-amber-400">{wt.fmPending}</p>
+                      <p className="text-[10px] text-gray-400">รอดำเนิน</p>
+                    </div>
+                    <div className="bg-white dark:bg-gray-800 rounded-lg py-1 px-1 border border-gray-100 dark:border-gray-700/60">
+                      <p className="text-xs font-bold text-orange-600 dark:text-orange-400">{wt.fmWaitingParts}</p>
+                      <p className="text-[10px] text-gray-400">รอของ</p>
+                    </div>
+                    <div className="bg-white dark:bg-gray-800 rounded-lg py-1 px-1 border border-gray-100 dark:border-gray-700/60">
+                      <p className="text-xs font-bold text-purple-600 dark:text-purple-400">{wt.fmPendingReview}</p>
+                      <p className="text-[10px] text-gray-400">รอตรวจ</p>
+                    </div>
+                    <div className="bg-white dark:bg-gray-800 rounded-lg py-1 px-1 border border-gray-100 dark:border-gray-700/60">
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">{wt.fmCompleted}</p>
+                      <p className="text-[10px] text-gray-400">เสร็จสิ้น</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 pt-1 border-t border-gray-200/60 dark:border-gray-700/60">
+                    <span>คลัง: {wt.itemCount} รายการ</span>
+                    {wt.lowStockCount > 0 ? (
+                      <span className="text-red-500 font-semibold">สต็อกต่ำ {wt.lowStockCount}</span>
+                    ) : (
+                      <span className="text-emerald-600 dark:text-emerald-400">สต็อกปกติ</span>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* ── Stock summary ── */}
       <section className="mb-6">
-        <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-3">ภาพรวมสต็อก</h3>
+        <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-3">
+          ภาพรวมสต็อก{workTypeFilter !== "all" ? ` (${workTypeFilter})` : ""}
+        </h3>
         <div className="grid grid-cols-2 gap-3">
           <SummaryTile
             label="ถูกยืมออก"
-            value={statsLoading ? "—" : String(stats?.borrowedQuantity ?? 0)}
+            value={statsLoading ? "—" : String(borrowedQuantityDisplay)}
             icon={<ArrowLeftRight className="w-4 h-4 text-blue-600 dark:text-blue-300" />}
             bg="bg-blue-50 dark:bg-blue-950/60"
             iconBg="bg-blue-100 dark:bg-blue-500/25"
@@ -612,8 +854,8 @@ export default function DashboardPage() {
                     <div className="flex-1 h-5 bg-gray-100 dark:bg-gray-700 rounded" />
                   </div>
                 ))
-              : movements.length > 0
-              ? movements.slice(0, 8).map((m) => (
+              : filteredMovements.length > 0
+              ? filteredMovements.slice(0, 8).map((m) => (
                   <div key={m.id} className="flex items-start gap-2.5">
                     <span className={cn("shrink-0 text-xs px-1.5 py-0.5 rounded-md font-medium", movementTypeColor[m.type] ?? "bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300")}>
                       {movementTypeLabel[m.type] ?? m.type}

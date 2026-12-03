@@ -574,10 +574,12 @@ function StaffBorrowPage() {
 }
 
 // ── Guest Page: ยืม / เบิก ────────────────────────────────────────────────────
-const WITHDRAWABLE_SET = new Set(["electrical_parts", "cable", "spareparts", "electrical", "others"]);
+const WITHDRAWABLE_SET = new Set(["electrical_parts", "hvac_parts", "plumbing_parts", "cable", "spareparts", "electrical", "others"]);
 const REQ_CATEGORIES = [
   { id: "all", label: "ทั้งหมด" },
   { id: "electrical_parts", label: "อุปกรณ์ไฟฟ้า" },
+  { id: "hvac_parts", label: "อุปกรณ์ระบบปรับอากาศ" },
+  { id: "plumbing_parts", label: "อุปกรณ์ประปา" },
   { id: "cable", label: "สายและท่อ" },
   { id: "spareparts", label: "อะไหล่และวัสดุ" },
 ];
