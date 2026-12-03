@@ -1,0 +1,51 @@
+name: FM Daily LINE Summary
+
+on:
+  schedule:
+    # 08:30 Asia/Bangkok (UTC+7) -> 01:30 UTC
+    - cron: "30 1 * * *"
+    # 17:00 Asia/Bangkok (UTC+7) -> 10:00 UTC
+    - cron: "0 10 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Summary mode (morning or evening)"
+        required: true
+        default: "morning"
+        type: choice
+        options:
+          - morning
+          - evening
+
+jobs:
+  send-summary:
+    runs-on: ubuntu-latest
+    env:
+      STOXY_APP_URL: ${{ secrets.STOXY_APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Determine mode and trigger LINE summary
+        run: |
+          if [ -z "$STOXY_APP_URL" ]; then
+            echo "STOXY_APP_URL secret is not set; skipping."
+            exit 0
+          fi
+
+          MODE="${{ github.event.inputs.mode }}"
+          if [ -z "$MODE" ]; then
+            HOUR_UTC=$(date -u +%H)
+            if [ "$HOUR_UTC" -lt 6 ]; then
+              MODE="morning"
+            else
+              MODE="evening"
+            fi
+          fi
+
+          URL="${STOXY_APP_URL%/}/api/cron/fm-summary?mode=${MODE}"
+          echo "Calling $URL"
+
+          if [ -n "$CRON_SECRET" ]; then
+            curl --fail --silent --show-error -X GET "$URL" -H "Authorization: Bearer $CRON_SECRET"
+          else
+            curl --fail --silent --show-error -X GET "$URL"
+          fi
