@@ -182,8 +182,28 @@ export default function LineSummarySettingsPage() {
         ? settings.eveningStatuses
         : ["pending", "waiting_parts", "pending_review"];
 
+    const getLatestActionMs = (w: (typeof fmWorkOrders)[number]) => {
+      const candidates = [
+        w.updatedAt,
+        w.approvedAt,
+        w.completedAt,
+        w.submittedAt,
+        w.waitingPartsAt,
+        w.createdAt,
+        w.requestDate,
+      ];
+      let maxMs = 0;
+      for (const c of candidates) {
+        const ms = toDate(c)?.getTime() ?? 0;
+        if (ms > maxMs) maxMs = ms;
+      }
+      return maxMs;
+    };
+
     const statusSet = new Set(statusesToShow);
-    const matchingOrders = orders.filter((w) => statusSet.has(w.status));
+    const matchingOrders = orders
+      .filter((w) => statusSet.has(w.status))
+      .sort((a, b) => getLatestActionMs(b) - getLatestActionMs(a));
 
     const wtSet = new Set<string>();
     for (const w of matchingOrders) wtSet.add(teamToWorkType(w.workType));

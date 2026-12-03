@@ -732,13 +732,27 @@ async function handleSummary(req: Request) {
         return d && getBangkokDateKey(d) === todayKey;
       }).length;
 
+      const getLatestActionMs = (w: any) => {
+        const candidates = [
+          w.updatedAt,
+          w.approvedAt,
+          w.completedAt,
+          w.submittedAt,
+          w.waitingPartsAt,
+          w.createdAt,
+          w.requestDate,
+        ];
+        let maxMs = 0;
+        for (const c of candidates) {
+          const ms = toDateFromFirestore(c)?.getTime() ?? 0;
+          if (ms > maxMs) maxMs = ms;
+        }
+        return maxMs;
+      };
+
       const matchingOrders = workOrders
         .filter((w) => statusSet.has(w.status))
-        .sort((a, b) => {
-          const da = toDateFromFirestore(a.requestDate)?.getTime() ?? 0;
-          const dbTime = toDateFromFirestore(b.requestDate)?.getTime() ?? 0;
-          return da - dbTime;
-        });
+        .sort((a, b) => getLatestActionMs(b) - getLatestActionMs(a));
 
       const filterSubtitle =
         groupFilter.length > 0 ? `ประเภทงาน: ${groupFilter.join(", ")}` : "ทุกประเภทงาน";
