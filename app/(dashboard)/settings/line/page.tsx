@@ -1121,7 +1121,7 @@ export default function LineSummarySettingsPage() {
                         </div>
                         <div className="flex gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory">
                           {/* Card 1: Overview + First Active Status */}
-                          <div className="min-w-[94%] w-[94%] shrink-0 snap-start rounded-2xl overflow-hidden shadow-md bg-white text-gray-900 border border-blue-900/10 flex flex-col">
+                          <div className="min-w-[82%] w-[82%] shrink-0 snap-start rounded-2xl overflow-hidden shadow-md bg-white text-gray-900 border border-blue-900/10 flex flex-col">
                             <div className="bg-[#1D4ED8] px-4 py-3.5 space-y-1">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="inline-block bg-[#FBBF24] text-[#0F172A] text-[10px] font-extrabold px-2 py-0.5 rounded">
@@ -1192,7 +1192,7 @@ export default function LineSummarySettingsPage() {
                           {previewData.activeSections.slice(1).map((sec, idx) => (
                             <div
                               key={sec.stMeta.value}
-                              className="min-w-[94%] w-[94%] shrink-0 snap-start rounded-2xl overflow-hidden shadow-md bg-white text-gray-900 border border-blue-900/10 flex flex-col"
+                              className="min-w-[82%] w-[82%] shrink-0 snap-start rounded-2xl overflow-hidden shadow-md bg-white text-gray-900 border border-blue-900/10 flex flex-col"
                             >
                               <div
                                 style={{ backgroundColor: sec.stMeta.textHex }}
