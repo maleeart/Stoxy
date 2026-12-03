@@ -85,10 +85,6 @@ function resolveAppBaseUrl(reqUrl: URL, settingsBaseUrl?: string): string {
   return "";
 }
 
-function getStoxyIconUrl(baseUrl: string): string | undefined {
-  return baseUrl ? `${baseUrl}/icons/icon-192.png` : undefined;
-}
-
 function getWaitingPartsLabel(w: { status?: string; repDocNumber?: string; waitingPartsReason?: string }): string {
   if (w.status !== "waiting_parts") return "";
   const rep = String(w.repDocNumber || "").trim();
@@ -554,8 +550,7 @@ function buildFlexContents(params: {
   };
 }
 
-async function sendLineMessage(to: string, messageObj: any, fallbackText: string, iconUrl?: string) {
-  const sender = iconUrl ? { name: "Stoxy", iconUrl } : { name: "Stoxy" };
+async function sendLineMessage(to: string, messageObj: any, fallbackText: string) {
   let res = await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
     headers: {
@@ -564,37 +559,22 @@ async function sendLineMessage(to: string, messageObj: any, fallbackText: string
     },
     body: JSON.stringify({
       to,
-      messages: [{ ...messageObj, sender }],
+      messages: [messageObj],
     }),
   });
 
   if (!res.ok && res.status === 400) {
-    if (iconUrl) {
-      res = await fetch("https://api.line.me/v2/bot/message/push", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${LINE_TOKEN}`,
-        },
-        body: JSON.stringify({
-          to,
-          messages: [{ ...messageObj, sender: { name: "Stoxy" } }],
-        }),
-      });
-    }
-    if (!res.ok) {
-      res = await fetch("https://api.line.me/v2/bot/message/push", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${LINE_TOKEN}`,
-        },
-        body: JSON.stringify({
-          to,
-          messages: [{ type: "text", text: fallbackText.slice(0, 4900), sender: { name: "Stoxy" } }],
-        }),
-      });
-    }
+    res = await fetch("https://api.line.me/v2/bot/message/push", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${LINE_TOKEN}`,
+      },
+      body: JSON.stringify({
+        to,
+        messages: [{ type: "text", text: fallbackText.slice(0, 4900) }],
+      }),
+    });
   }
   return res;
 }
@@ -722,7 +702,6 @@ async function handleSummary(req: Request) {
 
   const baseUrl = resolveAppBaseUrl(url, settings.appBaseUrl);
   const fmUrl = baseUrl ? `${baseUrl}/fm` : "";
-  const iconUrl = getStoxyIconUrl(baseUrl);
   const title = mode === "morning" ? settings.morningTitle : settings.eveningTitle;
 
   const pushResults = await Promise.all(
@@ -787,7 +766,7 @@ async function handleSummary(req: Request) {
         contents: flexContents,
       };
 
-      const res = await sendLineMessage(group.groupId, flexMessage, fallbackText, iconUrl);
+      const res = await sendLineMessage(group.groupId, flexMessage, fallbackText);
       const bodyText = await res.text();
 
       if (res.ok && !isTestSingleGroup) {
