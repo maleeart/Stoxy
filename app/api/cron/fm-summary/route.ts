@@ -91,7 +91,7 @@ function getWaitingPartsLabel(w: { status?: string; repDocNumber?: string; waiti
   if (rep) return rep;
   const reason = String(w.waitingPartsReason || "").trim();
   if (!reason) return "";
-  return reason.length > 26 ? `${reason.slice(0, 26)}…` : reason;
+  return reason.length > 18 ? `${reason.slice(0, 18)}…` : reason;
 }
 
 function buildOrderRows(
@@ -104,7 +104,7 @@ function buildOrderRows(
     const reqDate = toDateFromFirestore(w.requestDate);
     const dStr = reqDate ? getBangkokThaiDate(reqDate) : "-";
     const waitingLabel = getWaitingPartsLabel(w);
-    const subMeta = waitingLabel || dStr;
+    const badgeText = waitingLabel || stMeta.shortLabel;
     const codeLabel = isSingleWorkTypeFilter
       ? `FM-${w.workOrderNumber || "-"}`
       : `FM-${w.workOrderNumber || "-"} · ${wtLabel}`;
@@ -132,11 +132,12 @@ function buildOrderRows(
               size: "xs",
               weight: "bold",
               color: "#1D4ED8",
-              flex: 3,
+              flex: 1,
             },
             {
               type: "box",
               layout: "vertical",
+              flex: 0,
               backgroundColor: stMeta.bgHex,
               cornerRadius: "sm",
               paddingStart: "sm",
@@ -146,7 +147,7 @@ function buildOrderRows(
               contents: [
                 {
                   type: "text",
-                  text: stMeta.shortLabel,
+                  text: badgeText,
                   size: "xxs",
                   weight: "bold",
                   color: stMeta.textHex,
@@ -166,7 +167,7 @@ function buildOrderRows(
         },
         {
           type: "text",
-          text: `📍 ${w.location || "-"} · ${subMeta}`,
+          text: `📍 ${w.location || "-"} · ${dStr}`,
           size: "xxs",
           color: "#64748B",
           wrap: true,
@@ -218,7 +219,7 @@ function buildFlexContents(params: {
     }))
     .filter((sec) => sec.orders.length > 0);
 
-  const bubbleSize = "mega";
+  const bubbleSize = "giga";
   const isSingleWorkTypeFilter = filterSubtitle.startsWith("ประเภทงาน:") && !filterSubtitle.includes(",");
 
   const makeFooter = () =>
