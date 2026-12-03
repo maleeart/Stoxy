@@ -89,6 +89,15 @@ function getStoxyIconUrl(baseUrl: string): string | undefined {
   return baseUrl ? `${baseUrl}/icons/icon-192.png` : undefined;
 }
 
+function getWaitingPartsLabel(w: { status?: string; repDocNumber?: string; waitingPartsReason?: string }): string {
+  if (w.status !== "waiting_parts") return "";
+  const rep = String(w.repDocNumber || "").trim();
+  if (rep) return rep;
+  const reason = String(w.waitingPartsReason || "").trim();
+  if (!reason) return "";
+  return reason.length > 26 ? `${reason.slice(0, 26)}…` : reason;
+}
+
 function buildOrderRows(
   orders: any[],
   isSingleWorkTypeFilter: boolean
@@ -98,7 +107,8 @@ function buildOrderRows(
     const wtLabel = teamToWorkType(w.workType);
     const reqDate = toDateFromFirestore(w.requestDate);
     const dStr = reqDate ? getBangkokThaiDate(reqDate) : "-";
-    const repText = w.status === "waiting_parts" && w.repDocNumber ? ` · ${w.repDocNumber}` : "";
+    const waitingLabel = getWaitingPartsLabel(w);
+    const subMeta = waitingLabel || dStr;
     const codeLabel = isSingleWorkTypeFilter
       ? `FM-${w.workOrderNumber || "-"}`
       : `FM-${w.workOrderNumber || "-"} · ${wtLabel}`;
@@ -160,7 +170,7 @@ function buildOrderRows(
         },
         {
           type: "text",
-          text: `📍 ${w.location || "-"} · ${dStr}${repText}`,
+          text: `📍 ${w.location || "-"} · ${subMeta}`,
           size: "xxs",
           color: "#64748B",
           wrap: true,
@@ -212,8 +222,7 @@ function buildFlexContents(params: {
     }))
     .filter((sec) => sec.orders.length > 0);
 
-  const isCarousel = activeSections.length >= 2;
-  const bubbleSize = isCarousel ? "kilo" : "mega";
+  const bubbleSize = "mega";
   const isSingleWorkTypeFilter = filterSubtitle.startsWith("ประเภทงาน:") && !filterSubtitle.includes(",");
 
   const makeFooter = () =>
