@@ -984,7 +984,7 @@ export default function LineSummarySettingsPage() {
 
                   {/* Flex Bubble / Carousel */}
                   {(() => {
-                    const renderOrderCard = (w: FMWorkOrder) => {
+                    const renderOrderCard = (w: (typeof fmWorkOrders)[number]) => {
                       const stMeta = FM_STATUS_OPTIONS.find((s) => s.value === w.status) || FM_STATUS_OPTIONS[0];
                       return (
                         <div
