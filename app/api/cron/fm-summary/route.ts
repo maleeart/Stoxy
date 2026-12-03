@@ -239,9 +239,7 @@ function buildFlexContents(params: {
               action: {
                 type: "uri",
                 label: (buttonLabel || "ดูรายละเอียดใบงาน FM").slice(0, 40),
-                uri: fmUrl.includes("?")
-                  ? `${fmUrl}&openExternalBrowser=1`
-                  : `${fmUrl}?openExternalBrowser=1`,
+                uri: fmUrl,
               },
             },
           ],
@@ -704,7 +702,13 @@ async function handleSummary(req: Request) {
   const statusSet = new Set(statusesToShow);
   const maxItems = Math.max(1, Math.min(20, settings.morningMaxItems || 15));
 
-  const baseUrl = resolveAppBaseUrl(url, settings.appBaseUrl);
+  const rawBaseUrl = resolveAppBaseUrl(url, settings.appBaseUrl);
+  let baseUrl = rawBaseUrl;
+  try {
+    if (rawBaseUrl) baseUrl = new URL(rawBaseUrl).origin;
+  } catch {
+    baseUrl = rawBaseUrl;
+  }
   const fmUrl = baseUrl ? `${baseUrl}/fm` : "";
   const title = mode === "morning" ? settings.morningTitle : settings.eveningTitle;
 
