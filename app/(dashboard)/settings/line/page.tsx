@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { getFMWorkOrders } from "@/services/fm.service";
 import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -11,6 +13,7 @@ import {
   Bell,
   Clock,
   ExternalLink,
+  Eye,
   Loader2,
   Save,
   Send,
@@ -18,8 +21,8 @@ import {
   Moon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { WORK_TYPE_OPTIONS, type FMWorkOrderStatus } from "@/types";
+import { cn, formatDate, toDate } from "@/lib/utils";
+import { WORK_TYPE_OPTIONS, teamToWorkType, type FMWorkOrderStatus } from "@/types";
 import {
   DEFAULT_LINE_SUMMARY_SETTINGS,
   FM_STATUS_OPTIONS,
@@ -40,6 +43,82 @@ export default function LineSummarySettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testingMode, setTestingMode] = useState<"morning" | "evening" | null>(null);
+  const [previewMode, setPreviewMode] = useState<"morning" | "evening">("morning");
+
+  const { data: fmWorkOrders = [] } = useQuery({
+    queryKey: ["fm_workorders", "line_preview"],
+    queryFn: getFMWorkOrders,
+    staleTime: 1000 * 60 * 2,
+  });
+
+  const previewData = useMemo(() => {
+    const todayStr = new Date().toDateString();
+    let orders = fmWorkOrders;
+    if (settings.workTypesFilter && settings.workTypesFilter.length > 0) {
+      const allowed = new Set(settings.workTypesFilter);
+      orders = orders.filter((w) => allowed.has(teamToWorkType(w.workType)));
+    }
+
+    const statusCounts: Record<string, number> = {
+      pending: orders.filter((w) => w.status === "pending").length,
+      waiting_parts: orders.filter((w) => w.status === "waiting_parts").length,
+      pending_review: orders.filter((w) => w.status === "pending_review").length,
+      completed: orders.filter((w) => w.status === "completed").length,
+      rejected: orders.filter((w) => w.status === "rejected").length,
+    };
+
+    const newTodayCount = orders.filter((w) => {
+      const d = toDate(w.createdAt || w.requestDate);
+      return d && d.toDateString() === todayStr;
+    }).length;
+
+    const completedTodayCount = orders.filter((w) => {
+      if (w.status !== "completed") return false;
+      const d = toDate(w.approvedAt || w.completedAt || w.updatedAt);
+      return d && d.toDateString() === todayStr;
+    }).length;
+
+    const statusesToShow: FMWorkOrderStatus[] =
+      previewMode === "morning"
+        ? (settings.morningStatuses?.length ? settings.morningStatuses : ["pending"])
+        : (settings.eveningStatuses?.length ? settings.eveningStatuses : ["pending", "waiting_parts", "pending_review"]);
+
+    const statusSet = new Set(statusesToShow);
+    const matchingOrders = orders.filter((w) => statusSet.has(w.status));
+
+    const wtSet = new Set<string>();
+    for (const w of matchingOrders) wtSet.add(teamToWorkType(w.workType));
+    const workTypeBreakdown = Array.from(wtSet).map((wt) => {
+      const wtOrders = matchingOrders.filter((w) => teamToWorkType(w.workType) === wt);
+      if (previewMode === "morning") {
+        return { workType: wt, detail: `${wtOrders.length} ใบงาน` };
+      }
+      const p = wtOrders.filter((w) => w.status === "pending").length;
+      const wp = wtOrders.filter((w) => w.status === "waiting_parts").length;
+      const pr = wtOrders.filter((w) => w.status === "pending_review").length;
+      const ct = orders.filter(
+        (w) =>
+          w.status === "completed" &&
+          teamToWorkType(w.workType) === wt &&
+          (() => {
+            const d = toDate(w.approvedAt || w.completedAt || w.updatedAt);
+            return d && d.toDateString() === todayStr;
+          })()
+      ).length;
+      return { workType: wt, detail: `รอ ${p} | รอของ ${wp} | ตรวจ ${pr} | เสร็จ ${ct}` };
+    });
+
+    const maxShow = Math.min(settings.morningMaxItems || 15, 5);
+    return {
+      statusCounts,
+      newTodayCount,
+      completedTodayCount,
+      statusesToShow,
+      matchingOrders,
+      displayOrders: matchingOrders.slice(0, maxShow),
+      workTypeBreakdown,
+    };
+  }, [fmWorkOrders, settings, previewMode]);
 
   useEffect(() => {
     getDoc(REF)
@@ -128,7 +207,7 @@ export default function LineSummarySettingsPage() {
 
   return (
     <AppShell title="ตั้งค่าแจ้งเตือน LINE">
-      <div className="max-w-2xl mx-auto space-y-5 pb-10">
+      <div className="max-w-6xl mx-auto space-y-5 pb-10">
         <div className="flex items-center justify-between gap-3">
           <button
             onClick={() => router.push("/settings")}
@@ -163,7 +242,9 @@ export default function LineSummarySettingsPage() {
             ))}
           </div>
         ) : (
-          <>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left: Settings Form */}
+            <div className="lg:col-span-7 space-y-5">
             {/* Master Toggle */}
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-5 flex items-center justify-between gap-4">
               <div>
@@ -496,7 +577,183 @@ export default function LineSummarySettingsPage() {
                 />
               </div>
             </div>
-          </>
+            </div>
+
+            {/* Right: Live LINE Bubble Preview */}
+            <div className="lg:col-span-5 lg:sticky lg:top-6 space-y-3">
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-4 space-y-3 shadow-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                    <Eye className="w-4 h-4 text-[#1D4ED8]" /> ตัวอย่างข้อความใน LINE
+                  </span>
+                  <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 p-0.5 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode("morning")}
+                      className={cn(
+                        "px-2.5 py-1 text-xs font-bold rounded-lg transition-all flex items-center gap-1",
+                        previewMode === "morning"
+                          ? "bg-white dark:bg-gray-700 text-amber-600 shadow-xs"
+                          : "text-gray-500 dark:text-gray-400"
+                      )}
+                    >
+                      <Sun className="w-3 h-3" /> รอบเช้า
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMode("evening")}
+                      className={cn(
+                        "px-2.5 py-1 text-xs font-bold rounded-lg transition-all flex items-center gap-1",
+                        previewMode === "evening"
+                          ? "bg-white dark:bg-gray-700 text-[#1D4ED8] dark:text-blue-300 shadow-xs"
+                          : "text-gray-500 dark:text-gray-400"
+                      )}
+                    >
+                      <Moon className="w-3 h-3" /> รอบเย็น
+                    </button>
+                  </div>
+                </div>
+
+                {/* LINE Chat Canvas */}
+                <div className="rounded-2xl bg-[#8CABD9] dark:bg-slate-800 p-3.5 space-y-2">
+                  {/* Bot Sender Row */}
+                  <div className="flex items-center gap-2">
+                    <img
+                      src="/icons/icon-192.png"
+                      alt="Stoxy"
+                      className="w-7 h-7 rounded-full border border-white/60 bg-white object-cover shrink-0"
+                    />
+                    <span className="text-xs font-semibold text-white drop-shadow-xs">
+                      Stoxy · {previewMode === "morning" ? settings.morningTime : settings.eveningTime} น.
+                    </span>
+                  </div>
+
+                  {/* Flex Bubble */}
+                  <div className="rounded-2xl overflow-hidden shadow-md bg-white text-gray-900 border border-blue-900/10">
+                    {/* Header */}
+                    <div className="bg-[#1D4ED8] px-4 py-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-block bg-[#FBBF24] text-[#0F172A] text-[10px] font-extrabold px-2 py-0.5 rounded">
+                          {previewMode === "morning" ? "☀️ STOXY MORNING" : "🌆 STOXY EVENING"}
+                        </span>
+                        <span className="text-[11px] text-blue-100">
+                          {new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })}
+                        </span>
+                      </div>
+                      <p className="text-sm font-bold text-white leading-snug">
+                        {(previewMode === "morning" ? settings.morningTitle : settings.eveningTitle) || "สรุปใบงาน FM"}
+                      </p>
+                    </div>
+
+                    {/* Body */}
+                    <div className="p-3.5 space-y-3 bg-white">
+                      {/* KPI Status Tiles */}
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                        {FM_STATUS_OPTIONS.filter((s) => previewData.statusesToShow.includes(s.value))
+                          .slice(0, 4)
+                          .map((st) => (
+                            <div
+                              key={st.value}
+                              style={{ backgroundColor: st.bgHex, color: st.textHex }}
+                              className="rounded-lg py-2 px-1 text-center"
+                            >
+                              <p className="text-base font-extrabold leading-none">
+                                {previewData.statusCounts[st.value] ?? 0}
+                              </p>
+                              <p className="text-[10px] font-bold mt-1 leading-tight">{st.shortLabel}</p>
+                            </div>
+                          ))}
+                      </div>
+
+                      {/* Evening Today Strip */}
+                      {previewMode === "evening" && (
+                        <div className="grid grid-cols-2 divide-x divide-blue-200 bg-[#EFF6FF] rounded-lg py-2 text-center">
+                          <div>
+                            <p className="text-[10px] text-slate-500">แจ้งใหม่วันนี้</p>
+                            <p className="text-xs font-bold text-[#1D4ED8]">{previewData.newTodayCount} ใบงาน</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-slate-500">เสร็จสิ้นวันนี้</p>
+                            <p className="text-xs font-bold text-[#047857]">{previewData.completedTodayCount} ใบงาน</p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Work Type Breakdown */}
+                      {settings.includeWorkTypeBreakdown && previewData.workTypeBreakdown.length > 0 && (
+                        <div className="bg-[#F8FAFC] border border-slate-200 rounded-lg p-2.5 space-y-1">
+                          <p className="text-[11px] font-bold text-slate-800">แยกตามประเภทงาน</p>
+                          {previewData.workTypeBreakdown.map((wt) => (
+                            <div key={wt.workType} className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-slate-600 truncate">• {wt.workType}</span>
+                              <span className="font-bold text-[#1D4ED8] shrink-0">{wt.detail}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Sample Work Order Cards */}
+                      {previewData.displayOrders.length === 0 ? (
+                        <div className="bg-[#ECFDF5] rounded-lg py-3 px-2 text-center">
+                          <p className="text-xs font-bold text-[#047857]">✅ ไม่มีใบงานค้างในสถานะที่เลือกครับ</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-bold text-slate-500">
+                            รายการใบงาน ({previewData.matchingOrders.length} ใบงาน)
+                          </p>
+                          {previewData.displayOrders.map((w) => {
+                            const stMeta = FM_STATUS_OPTIONS.find((s) => s.value === w.status) || FM_STATUS_OPTIONS[0];
+                            return (
+                              <div
+                                key={w.id}
+                                className="border border-slate-200 rounded-lg p-2 space-y-0.5 bg-white"
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[11px] font-bold text-[#1D4ED8] truncate">
+                                    FM-{w.workOrderNumber} · {teamToWorkType(w.workType)}
+                                  </span>
+                                  <span
+                                    style={{ backgroundColor: stMeta.bgHex, color: stMeta.textHex }}
+                                    className="text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0"
+                                  >
+                                    {stMeta.shortLabel}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] font-bold text-slate-900 line-clamp-1">{w.title}</p>
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  📍 {w.location || "-"} · {formatDate(w.requestDate)}
+                                  {w.status === "waiting_parts" && w.repDocNumber ? ` · ${w.repDocNumber}` : ""}
+                                </p>
+                              </div>
+                            );
+                          })}
+                          {previewData.matchingOrders.length > previewData.displayOrders.length && (
+                            <p className="text-[10px] text-slate-400 text-center pt-0.5">
+                              ...และอีก {previewData.matchingOrders.length - previewData.displayOrders.length} ใบงาน
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {settings.customFooterNote.trim() && (
+                        <p className="text-[11px] text-slate-600 pt-1">{settings.customFooterNote.trim()}</p>
+                      )}
+                    </div>
+
+                    {/* Footer Button */}
+                    {settings.showActionButton && (
+                      <div className="bg-[#F8FAFC] px-3.5 py-2.5 border-t border-slate-100">
+                        <div className="w-full py-2 bg-[#1D4ED8] text-white text-xs font-bold rounded-lg text-center">
+                          {settings.buttonLabel || "ดูรายละเอียดใบงาน FM"}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </AppShell>
