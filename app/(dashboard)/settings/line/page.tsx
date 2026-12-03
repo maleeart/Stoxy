@@ -81,7 +81,13 @@ export default function LineSummarySettingsPage() {
         const res = await fetch(`/api/settings/line-groups${refreshNames ? "?refresh=1" : ""}`, {
           headers,
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data: any = null;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(`HTTP ${res.status} (${rawText.slice(0, 80).replace(/<[^>]+>/g, " ").trim()})`);
+        }
         if (data.ok && Array.isArray(data.groups)) {
           setGroups(data.groups);
           setSelectedGroupId((prev) => {

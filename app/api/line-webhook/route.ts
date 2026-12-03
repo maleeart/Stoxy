@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { fetchLineGroupName, getAdminDb } from "@/lib/firebase-admin";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
 async function replyLine(replyToken: string, text: string) {

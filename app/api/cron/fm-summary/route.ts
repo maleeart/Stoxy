@@ -9,6 +9,9 @@ import {
 } from "@/lib/line-summary-settings";
 import { teamToWorkType, type FMWorkOrderStatus } from "@/types";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 const LINE_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
 function getBangkokDateKey(date: Date): string {

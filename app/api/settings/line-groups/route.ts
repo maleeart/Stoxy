@@ -8,6 +8,9 @@ import {
 } from "@/lib/firebase-admin";
 import type { LineGroupConfig } from "@/lib/line-summary-settings";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 function serializeTs(ts: any): string | null {
   if (!ts) return null;
   if (typeof ts.toDate === "function") return ts.toDate().toISOString();

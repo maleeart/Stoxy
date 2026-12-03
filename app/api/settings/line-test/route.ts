@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { verifyAdminRequest } from "@/lib/firebase-admin";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export async function POST(req: Request) {
   const admin = await verifyAdminRequest(req);
   if (!admin) {
