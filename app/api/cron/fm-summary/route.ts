@@ -46,20 +46,39 @@ function normalizeWorkTypeLabel(raw?: string | null): string {
   return s;
 }
 
-async function pushToLine(toList: string[], text: string) {
+function getStoxyIconUrl(reqUrl: URL): string | undefined {
+  const prodHost = process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "";
+  const customBase = process.env.NEXT_PUBLIC_APP_URL || prodHost;
+  const origin = customBase || (reqUrl.protocol === "https:" ? reqUrl.origin : "");
+  return origin ? `${origin.replace(/\/$/, "")}/icons/icon-192.png` : undefined;
+}
+
+async function sendLinePush(to: string, text: string, iconUrl?: string) {
+  const sender = iconUrl ? { name: "Stoxy", iconUrl } : { name: "Stoxy" };
+  const res = await fetch("https://api.line.me/v2/bot/message/push", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${LINE_TOKEN}`,
+    },
+    body: JSON.stringify({
+      to,
+      messages: [{ type: "text", text: text.slice(0, 4900), sender }],
+    }),
+  });
+  return res;
+}
+
+async function pushToLine(toList: string[], text: string, iconUrl?: string) {
   const results = await Promise.all(
     toList.map(async (to) => {
-      const res = await fetch("https://api.line.me/v2/bot/message/push", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${LINE_TOKEN}`,
-        },
-        body: JSON.stringify({
-          to,
-          messages: [{ type: "text", text: text.slice(0, 4900) }],
-        }),
-      });
+      let res = await sendLinePush(to, text, iconUrl);
+      // Fallback without iconUrl if LINE rejects the icon URL
+      if (!res.ok && iconUrl && res.status === 400) {
+        res = await sendLinePush(to, text, undefined);
+      }
       const bodyText = await res.text();
       return { to, status: res.status, ok: res.ok, body: bodyText };
     })
@@ -227,7 +246,8 @@ async function handleSummary(req: Request) {
     message = lines.join("\n");
   }
 
-  const pushResults = await pushToLine(groupIds, message);
+  const iconUrl = getStoxyIconUrl(url);
+  const pushResults = await pushToLine(groupIds, message, iconUrl);
   const allOk = pushResults.every((r) => r.ok);
 
   return NextResponse.json(
