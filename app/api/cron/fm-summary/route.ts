@@ -89,19 +89,99 @@ function getStoxyIconUrl(baseUrl: string): string | undefined {
   return baseUrl ? `${baseUrl}/icons/icon-192.png` : undefined;
 }
 
-function buildFlexBubble(params: {
+function buildOrderRows(
+  orders: any[],
+  isSingleWorkTypeFilter: boolean
+): any[] {
+  return orders.map((w) => {
+    const stMeta = FM_STATUS_OPTIONS.find((s) => s.value === w.status) || FM_STATUS_OPTIONS[0];
+    const wtLabel = teamToWorkType(w.workType);
+    const reqDate = toDateFromFirestore(w.requestDate);
+    const dStr = reqDate ? getBangkokThaiDate(reqDate) : "-";
+    const repText = w.status === "waiting_parts" && w.repDocNumber ? ` · ${w.repDocNumber}` : "";
+    const codeLabel = isSingleWorkTypeFilter
+      ? `FM-${w.workOrderNumber || "-"}`
+      : `FM-${w.workOrderNumber || "-"} · ${wtLabel}`;
+
+    return {
+      type: "box",
+      layout: "vertical",
+      backgroundColor: "#F8FAFC",
+      borderColor: "#E2E8F0",
+      borderWidth: "1px",
+      cornerRadius: "md",
+      paddingAll: "xs",
+      paddingStart: "sm",
+      paddingEnd: "sm",
+      contents: [
+        {
+          type: "box",
+          layout: "horizontal",
+          justifyContent: "space-between",
+          alignItems: "center",
+          contents: [
+            {
+              type: "text",
+              text: codeLabel,
+              size: "xs",
+              weight: "bold",
+              color: "#1D4ED8",
+              flex: 3,
+            },
+            {
+              type: "box",
+              layout: "vertical",
+              backgroundColor: stMeta.bgHex,
+              cornerRadius: "sm",
+              paddingStart: "sm",
+              paddingEnd: "sm",
+              paddingTop: "1px",
+              paddingBottom: "1px",
+              contents: [
+                {
+                  type: "text",
+                  text: stMeta.shortLabel,
+                  size: "xxs",
+                  weight: "bold",
+                  color: stMeta.textHex,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: "text",
+          text: String(w.title || "-"),
+          size: "xs",
+          weight: "bold",
+          color: "#0F172A",
+          wrap: true,
+          maxLines: 1,
+        },
+        {
+          type: "text",
+          text: `📍 ${w.location || "-"} · ${dStr}${repText}`,
+          size: "xxs",
+          color: "#64748B",
+          wrap: true,
+          maxLines: 1,
+        },
+      ],
+    };
+  });
+}
+
+function buildFlexContents(params: {
   mode: "morning" | "evening";
   title: string;
-  filterSubtitle?: string;
+  filterSubtitle: string;
   thaiToday: string;
   statusesToShow: FMWorkOrderStatus[];
   statusCounts: Record<string, number>;
   newTodayCount: number;
   completedTodayCount: number;
-  workTypeBreakdown: Array<{ workType: string; count: number; detail: string }>;
-  displayOrders: Array<any>;
-  totalMatchingOrders: number;
-  includeWorkTypeBreakdown: boolean;
+  matchingOrders: Array<any>;
+  maxItems: number;
   showActionButton: boolean;
   buttonLabel: string;
   fmUrl: string;
@@ -116,198 +196,244 @@ function buildFlexBubble(params: {
     statusCounts,
     newTodayCount,
     completedTodayCount,
-    workTypeBreakdown,
-    displayOrders,
-    totalMatchingOrders,
-    includeWorkTypeBreakdown,
+    matchingOrders,
+    maxItems,
     showActionButton,
     buttonLabel,
     fmUrl,
     customFooterNote,
   } = params;
 
-  const bodyContents: any[] = [];
-
-  // 1. KPI Status Tiles Row
   const statusMetaList = FM_STATUS_OPTIONS.filter((s) => statusesToShow.includes(s.value));
-  if (statusMetaList.length > 0) {
-    bodyContents.push({
-      type: "box",
-      layout: "horizontal",
-      spacing: "sm",
-      contents: statusMetaList.slice(0, 4).map((st) => ({
+  const activeSections = statusMetaList
+    .map((stMeta) => ({
+      stMeta,
+      orders: matchingOrders.filter((w) => w.status === stMeta.value),
+    }))
+    .filter((sec) => sec.orders.length > 0);
+
+  const isCarousel = activeSections.length >= 2;
+  const bubbleSize = isCarousel ? "kilo" : "mega";
+  const isSingleWorkTypeFilter = filterSubtitle.startsWith("ประเภทงาน:") && !filterSubtitle.includes(",");
+
+  const makeFooter = () =>
+    showActionButton && fmUrl.startsWith("https://")
+      ? {
+          type: "box",
+          layout: "vertical",
+          paddingAll: "md",
+          backgroundColor: "#F8FAFC",
+          contents: [
+            {
+              type: "button",
+              style: "primary",
+              color: "#1D4ED8",
+              height: "sm",
+              action: {
+                type: "uri",
+                label: (buttonLabel || "ดูรายละเอียดใบงาน FM").slice(0, 40),
+                uri: fmUrl,
+              },
+            },
+          ],
+        }
+      : undefined;
+
+  const makeMainHeader = () => ({
+    type: "box",
+    layout: "vertical",
+    backgroundColor: "#1D4ED8",
+    paddingAll: "lg",
+    spacing: "xs",
+    contents: [
+      {
         type: "box",
-        layout: "vertical",
-        flex: 1,
-        backgroundColor: st.bgHex,
-        cornerRadius: "md",
-        paddingAll: "sm",
+        layout: "horizontal",
+        justifyContent: "space-between",
         alignItems: "center",
         contents: [
           {
-            type: "text",
-            text: String(statusCounts[st.value] ?? 0),
-            size: "xl",
-            weight: "bold",
-            color: st.textHex,
-            align: "center",
-          },
-          {
-            type: "text",
-            text: st.shortLabel,
-            size: "xxs",
-            weight: "bold",
-            color: st.textHex,
-            align: "center",
-            wrap: true,
-          },
-        ],
-      })),
-    });
-  }
-
-  // 2. Evening Today Summary Strip
-  if (mode === "evening") {
-    bodyContents.push({
-      type: "box",
-      layout: "horizontal",
-      margin: "md",
-      backgroundColor: "#EFF6FF",
-      cornerRadius: "md",
-      paddingAll: "sm",
-      spacing: "sm",
-      contents: [
-        {
-          type: "box",
-          layout: "vertical",
-          flex: 1,
-          contents: [
-            { type: "text", text: "แจ้งใหม่วันนี้", size: "xxs", color: "#64748B", align: "center" },
-            { type: "text", text: `${newTodayCount} ใบงาน`, size: "sm", weight: "bold", color: "#1D4ED8", align: "center" },
-          ],
-        },
-        { type: "separator", color: "#BFDBFE" },
-        {
-          type: "box",
-          layout: "vertical",
-          flex: 1,
-          contents: [
-            { type: "text", text: "เสร็จสิ้นวันนี้", size: "xxs", color: "#64748B", align: "center" },
-            { type: "text", text: `${completedTodayCount} ใบงาน`, size: "sm", weight: "bold", color: "#047857", align: "center" },
-          ],
-        },
-      ],
-    });
-  }
-
-  // 3. Work Orders List (compact)
-  if (displayOrders.length === 0) {
-    bodyContents.push({
-      type: "box",
-      layout: "vertical",
-      margin: "md",
-      backgroundColor: "#ECFDF5",
-      cornerRadius: "md",
-      paddingAll: "md",
-      contents: [
-        {
-          type: "text",
-          text: "✅ ไม่มีใบงานค้างในสถานะที่เลือกครับ",
-          size: "sm",
-          weight: "bold",
-          color: "#047857",
-          align: "center",
-          wrap: true,
-        },
-      ],
-    });
-  } else {
-    bodyContents.push({
-      type: "text",
-      text: `รายการใบงาน (${totalMatchingOrders} ใบงาน)`,
-      size: "xs",
-      weight: "bold",
-      color: "#475569",
-      margin: "md",
-    });
-
-    const isSingleWorkTypeFilter = filterSubtitle?.startsWith("ประเภทงาน:") && !filterSubtitle.includes(",");
-
-    const itemRows: any[] = displayOrders.map((w) => {
-      const stMeta = FM_STATUS_OPTIONS.find((s) => s.value === w.status) || FM_STATUS_OPTIONS[0];
-      const wtLabel = teamToWorkType(w.workType);
-      const reqDate = toDateFromFirestore(w.requestDate);
-      const dStr = reqDate ? getBangkokThaiDate(reqDate) : "-";
-      const repText = w.status === "waiting_parts" && w.repDocNumber ? ` · ${w.repDocNumber}` : "";
-      const codeLabel = isSingleWorkTypeFilter
-        ? `FM-${w.workOrderNumber || "-"}`
-        : `FM-${w.workOrderNumber || "-"} · ${wtLabel}`;
-
-      return {
-        type: "box",
-        layout: "vertical",
-        backgroundColor: "#F8FAFC",
-        borderColor: "#E2E8F0",
-        borderWidth: "1px",
-        cornerRadius: "md",
-        paddingAll: "xs",
-        paddingStart: "sm",
-        paddingEnd: "sm",
-        contents: [
-          {
             type: "box",
-            layout: "horizontal",
-            justifyContent: "space-between",
-            alignItems: "center",
+            layout: "vertical",
+            backgroundColor: "#FBBF24",
+            cornerRadius: "sm",
+            paddingStart: "sm",
+            paddingEnd: "sm",
+            paddingTop: "2px",
+            paddingBottom: "2px",
             contents: [
               {
                 type: "text",
-                text: codeLabel,
-                size: "xs",
+                text: mode === "morning" ? "☀️ STOXY MORNING" : "🌆 STOXY EVENING",
+                size: "xxs",
                 weight: "bold",
-                color: "#1D4ED8",
-                flex: 3,
-              },
-              {
-                type: "box",
-                layout: "vertical",
-                backgroundColor: stMeta.bgHex,
-                cornerRadius: "sm",
-                paddingStart: "sm",
-                paddingEnd: "sm",
-                paddingTop: "1px",
-                paddingBottom: "1px",
-                contents: [
-                  {
-                    type: "text",
-                    text: stMeta.shortLabel,
-                    size: "xxs",
-                    weight: "bold",
-                    color: stMeta.textHex,
-                  },
-                ],
+                color: "#0F172A",
               },
             ],
           },
           {
             type: "text",
-            text: String(w.title || "-"),
+            text: thaiToday,
             size: "xs",
-            weight: "bold",
-            color: "#0F172A",
-            wrap: true,
-            maxLines: 1,
-          },
-          {
-            type: "text",
-            text: `📍 ${w.location || "-"} · ${dStr}${repText}`,
-            size: "xxs",
-            color: "#64748B",
-            wrap: true,
-            maxLines: 1,
+            color: "#DBEAFE",
+            align: "end",
           },
         ],
-      };
+      },
+      {
+        type: "text",
+        text: title || (mode === "morning" ? "แจ้งเตือนใบงาน FM" : "สรุปใบงาน FM ประจำวัน"),
+        size: "lg",
+        weight: "bold",
+        color: "#FFFFFF",
+        wrap: true,
+        margin: "sm",
+      },
+      {
+        type: "text",
+        text: filterSubtitle,
+        size: "xs",
+        color: "#BFDBFE",
+        wrap: true,
+      },
+    ],
+  });
+
+  const makeKpiAndEveningStrip = () => {
+    const contents: any[] = [];
+    if (statusMetaList.length > 0) {
+      contents.push({
+        type: "box",
+        layout: "horizontal",
+        spacing: "sm",
+        contents: statusMetaList.slice(0, 4).map((st) => ({
+          type: "box",
+          layout: "vertical",
+          flex: 1,
+          backgroundColor: st.bgHex,
+          cornerRadius: "md",
+          paddingAll: "sm",
+          alignItems: "center",
+          contents: [
+            {
+              type: "text",
+              text: String(statusCounts[st.value] ?? 0),
+              size: "xl",
+              weight: "bold",
+              color: st.textHex,
+              align: "center",
+            },
+            {
+              type: "text",
+              text: st.shortLabel,
+              size: "xxs",
+              weight: "bold",
+              color: st.textHex,
+              align: "center",
+              wrap: true,
+            },
+          ],
+        })),
+      });
+    }
+
+    if (mode === "evening") {
+      contents.push({
+        type: "box",
+        layout: "horizontal",
+        margin: "md",
+        backgroundColor: "#EFF6FF",
+        cornerRadius: "md",
+        paddingAll: "sm",
+        spacing: "sm",
+        contents: [
+          {
+            type: "box",
+            layout: "vertical",
+            flex: 1,
+            contents: [
+              { type: "text", text: "แจ้งใหม่วันนี้", size: "xxs", color: "#64748B", align: "center" },
+              { type: "text", text: `${newTodayCount} ใบงาน`, size: "sm", weight: "bold", color: "#1D4ED8", align: "center" },
+            ],
+          },
+          { type: "separator", color: "#BFDBFE" },
+          {
+            type: "box",
+            layout: "vertical",
+            flex: 1,
+            contents: [
+              { type: "text", text: "เสร็จสิ้นวันนี้", size: "xxs", color: "#64748B", align: "center" },
+              { type: "text", text: `${completedTodayCount} ใบงาน`, size: "sm", weight: "bold", color: "#047857", align: "center" },
+            ],
+          },
+        ],
+      });
+    }
+    return contents;
+  };
+
+  // Case 1: Empty (no matching orders across selected statuses)
+  if (activeSections.length === 0) {
+    const bodyContents: any[] = [
+      ...makeKpiAndEveningStrip(),
+      {
+        type: "box",
+        layout: "vertical",
+        margin: "md",
+        backgroundColor: "#ECFDF5",
+        cornerRadius: "md",
+        paddingAll: "md",
+        contents: [
+          {
+            type: "text",
+            text: "✅ ไม่มีใบงานค้างในสถานะที่เลือกครับ",
+            size: "sm",
+            weight: "bold",
+            color: "#047857",
+            align: "center",
+            wrap: true,
+          },
+        ],
+      },
+    ];
+    if (customFooterNote.trim()) {
+      bodyContents.push({
+        type: "text",
+        text: customFooterNote.trim(),
+        size: "xs",
+        color: "#475569",
+        margin: "md",
+        wrap: true,
+      });
+    }
+    const bubble: any = {
+      type: "bubble",
+      size: "mega",
+      header: makeMainHeader(),
+      body: { type: "box", layout: "vertical", paddingAll: "md", backgroundColor: "#FFFFFF", contents: bodyContents },
+    };
+    const footer = makeFooter();
+    if (footer) bubble.footer = footer;
+    return bubble;
+  }
+
+  // Case 2: Build 1 bubble per active status (single bubble if 1, carousel if 2+)
+  const bubbles = activeSections.slice(0, 10).map((sec, idx) => {
+    const isFirst = idx === 0;
+    const sliced = sec.orders.slice(0, maxItems);
+    const bodyContents: any[] = [];
+
+    if (isFirst) {
+      bodyContents.push(...makeKpiAndEveningStrip());
+    }
+
+    bodyContents.push({
+      type: "text",
+      text: `${sec.stMeta.label} (${sec.orders.length} ใบงาน)`,
+      size: "xs",
+      weight: "bold",
+      color: sec.stMeta.textHex,
+      margin: isFirst ? "md" : "none",
     });
 
     bodyContents.push({
@@ -315,13 +441,13 @@ function buildFlexBubble(params: {
       layout: "vertical",
       margin: "xs",
       spacing: "xs",
-      contents: itemRows,
+      contents: buildOrderRows(sliced, isSingleWorkTypeFilter),
     });
 
-    if (totalMatchingOrders > displayOrders.length) {
+    if (sec.orders.length > sliced.length) {
       bodyContents.push({
         type: "text",
-        text: `...และอีก ${totalMatchingOrders - displayOrders.length} ใบงาน (กดปุ่มด้านล่างเพื่อดูทั้งหมด)`,
+        text: `...และอีก ${sec.orders.length - sliced.length} ใบงาน (กดปุ่มด้านล่างเพื่อดูทั้งหมด)`,
         size: "xxs",
         color: "#64748B",
         align: "center",
@@ -329,119 +455,94 @@ function buildFlexBubble(params: {
         wrap: true,
       });
     }
-  }
 
-  // 5. Custom Footer Note
-  if (customFooterNote.trim()) {
-    bodyContents.push({
-      type: "text",
-      text: customFooterNote.trim(),
-      size: "xs",
-      color: "#475569",
-      margin: "md",
-      wrap: true,
-    });
-  }
+    if (isFirst && customFooterNote.trim()) {
+      bodyContents.push({
+        type: "text",
+        text: customFooterNote.trim(),
+        size: "xs",
+        color: "#475569",
+        margin: "md",
+        wrap: true,
+      });
+    }
 
-  const headerContents: any[] = [
-    {
-      type: "box",
-      layout: "horizontal",
-      justifyContent: "space-between",
-      alignItems: "center",
-      contents: [
-        {
+    const header = isFirst
+      ? makeMainHeader()
+      : {
           type: "box",
           layout: "vertical",
-          backgroundColor: "#FBBF24",
-          cornerRadius: "sm",
-          paddingStart: "sm",
-          paddingEnd: "sm",
-          paddingTop: "2px",
-          paddingBottom: "2px",
+          backgroundColor: sec.stMeta.textHex,
+          paddingAll: "lg",
+          spacing: "xs",
           contents: [
             {
+              type: "box",
+              layout: "horizontal",
+              justifyContent: "space-between",
+              alignItems: "center",
+              contents: [
+                {
+                  type: "text",
+                  text: `หน้าที่ ${idx + 1}/${activeSections.length}`,
+                  size: "xxs",
+                  weight: "bold",
+                  color: "#FFFFFF",
+                },
+                {
+                  type: "text",
+                  text: thaiToday,
+                  size: "xs",
+                  color: "#FFFFFF",
+                  align: "end",
+                },
+              ],
+            },
+            {
               type: "text",
-              text: mode === "morning" ? "☀️ STOXY MORNING" : "🌆 STOXY EVENING",
-              size: "xxs",
+              text: `${sec.stMeta.label} (${sec.orders.length})`,
+              size: "lg",
               weight: "bold",
-              color: "#0F172A",
+              color: "#FFFFFF",
+              wrap: true,
+              margin: "sm",
+            },
+            {
+              type: "text",
+              text: filterSubtitle,
+              size: "xs",
+              color: "#F8FAFC",
+              wrap: true,
             },
           ],
-        },
-        {
-          type: "text",
-          text: thaiToday,
-          size: "xs",
-          color: "#DBEAFE",
-          align: "end",
-        },
-      ],
-    },
-    {
-      type: "text",
-      text: title || (mode === "morning" ? "แจ้งเตือนใบงาน FM" : "สรุปใบงาน FM ประจำวัน"),
-      size: "lg",
-      weight: "bold",
-      color: "#FFFFFF",
-      wrap: true,
-      margin: "sm",
-    },
-  ];
+        };
 
-  if (filterSubtitle) {
-    headerContents.push({
-      type: "text",
-      text: filterSubtitle,
-      size: "xs",
-      color: "#BFDBFE",
-      wrap: true,
-    });
-  }
-
-  const bubble: any = {
-    type: "bubble",
-    size: "mega",
-    header: {
-      type: "box",
-      layout: "vertical",
-      backgroundColor: "#1D4ED8",
-      paddingAll: "lg",
-      spacing: "xs",
-      contents: headerContents,
-    },
-    body: {
-      type: "box",
-      layout: "vertical",
-      paddingAll: "md",
-      backgroundColor: "#FFFFFF",
-      contents: bodyContents,
-    },
-  };
-
-  if (showActionButton && fmUrl.startsWith("https://")) {
-    bubble.footer = {
-      type: "box",
-      layout: "vertical",
-      paddingAll: "md",
-      backgroundColor: "#F8FAFC",
-      contents: [
-        {
-          type: "button",
-          style: "primary",
-          color: "#1D4ED8",
-          height: "sm",
-          action: {
-            type: "uri",
-            label: (buttonLabel || "ดูรายละเอียดใบงาน FM").slice(0, 40),
-            uri: fmUrl,
-          },
-        },
-      ],
+    const bubble: any = {
+      type: "bubble",
+      size: bubbleSize,
+      header,
+      body: {
+        type: "box",
+        layout: "vertical",
+        paddingAll: "md",
+        backgroundColor: "#FFFFFF",
+        contents: bodyContents,
+      },
     };
+
+    const footer = makeFooter();
+    if (footer) bubble.footer = footer;
+    return bubble;
+  });
+
+  if (bubbles.length === 1) {
+    return bubbles[0];
   }
 
-  return bubble;
+  return {
+    type: "carousel",
+    contents: bubbles,
+  };
 }
 
 async function sendLineMessage(to: string, messageObj: any, fallbackText: string, iconUrl?: string) {
@@ -650,40 +751,10 @@ async function handleSummary(req: Request) {
           return da - dbTime;
         });
 
-      const displayOrders = matchingOrders.slice(0, maxItems);
-
-      const wtSet = new Set<string>();
-      for (const w of matchingOrders) {
-        wtSet.add(teamToWorkType(w.workType));
-      }
-      const workTypeBreakdown = Array.from(wtSet).map((wt) => {
-        const wtOrders = matchingOrders.filter((w) => teamToWorkType(w.workType) === wt);
-        if (mode === "morning") {
-          return { workType: wt, count: wtOrders.length, detail: `${wtOrders.length} ใบงาน` };
-        }
-        const p = wtOrders.filter((w) => w.status === "pending").length;
-        const wp = wtOrders.filter((w) => w.status === "waiting_parts").length;
-        const pr = wtOrders.filter((w) => w.status === "pending_review").length;
-        const ct = workOrders.filter(
-          (w) =>
-            w.status === "completed" &&
-            teamToWorkType(w.workType) === wt &&
-            (() => {
-              const d = toDateFromFirestore(w.approvedAt || w.completedAt || w.updatedAt);
-              return d && getBangkokDateKey(d) === todayKey;
-            })()
-        ).length;
-        return {
-          workType: wt,
-          count: wtOrders.length,
-          detail: `รอ ${p} | รอของ ${wp} | ตรวจ ${pr} | เสร็จ ${ct}`,
-        };
-      });
-
       const filterSubtitle =
         groupFilter.length > 0 ? `ประเภทงาน: ${groupFilter.join(", ")}` : "ทุกประเภทงาน";
 
-      const bubble = buildFlexBubble({
+      const flexContents = buildFlexContents({
         mode,
         title,
         filterSubtitle,
@@ -692,10 +763,8 @@ async function handleSummary(req: Request) {
         statusCounts,
         newTodayCount,
         completedTodayCount,
-        workTypeBreakdown,
-        displayOrders,
-        totalMatchingOrders: matchingOrders.length,
-        includeWorkTypeBreakdown: settings.includeWorkTypeBreakdown,
+        matchingOrders,
+        maxItems,
         showActionButton: settings.showActionButton,
         buttonLabel: settings.buttonLabel,
         fmUrl,
@@ -706,7 +775,7 @@ async function handleSummary(req: Request) {
       const flexMessage = {
         type: "flex",
         altText: `${title} (${thaiToday}) - ${matchingOrders.length} ใบงาน`.slice(0, 390),
-        contents: bubble,
+        contents: flexContents,
       };
 
       const res = await sendLineMessage(group.groupId, flexMessage, fallbackText, iconUrl);
