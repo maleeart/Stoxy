@@ -200,56 +200,7 @@ function buildFlexBubble(params: {
     });
   }
 
-  // 3. Work Type Breakdown Box
-  if (includeWorkTypeBreakdown && workTypeBreakdown.length > 0) {
-    bodyContents.push({
-      type: "box",
-      layout: "vertical",
-      margin: "md",
-      backgroundColor: "#F8FAFC",
-      borderColor: "#E2E8F0",
-      borderWidth: "1px",
-      cornerRadius: "md",
-      paddingAll: "sm",
-      spacing: "xs",
-      contents: [
-        {
-          type: "text",
-          text: "แยกตามประเภทงาน",
-          size: "xs",
-          weight: "bold",
-          color: "#1E293B",
-        },
-        ...workTypeBreakdown.map((wt) => ({
-          type: "box",
-          layout: "horizontal",
-          justifyContent: "space-between",
-          contents: [
-            {
-              type: "text",
-              text: `• ${wt.workType}`,
-              size: "xs",
-              color: "#334155",
-              flex: 4,
-              wrap: true,
-            },
-            {
-              type: "text",
-              text: wt.detail,
-              size: "xs",
-              weight: "bold",
-              color: "#1D4ED8",
-              align: "end",
-              flex: 5,
-              wrap: true,
-            },
-          ],
-        })),
-      ],
-    });
-  }
-
-  // 4. Work Orders List
+  // 3. Work Orders List (compact)
   if (displayOrders.length === 0) {
     bodyContents.push({
       type: "box",
@@ -280,22 +231,28 @@ function buildFlexBubble(params: {
       margin: "md",
     });
 
+    const isSingleWorkTypeFilter = filterSubtitle?.startsWith("ประเภทงาน:") && !filterSubtitle.includes(",");
+
     const itemRows: any[] = displayOrders.map((w) => {
       const stMeta = FM_STATUS_OPTIONS.find((s) => s.value === w.status) || FM_STATUS_OPTIONS[0];
       const wtLabel = teamToWorkType(w.workType);
       const reqDate = toDateFromFirestore(w.requestDate);
       const dStr = reqDate ? getBangkokThaiDate(reqDate) : "-";
       const repText = w.status === "waiting_parts" && w.repDocNumber ? ` · ${w.repDocNumber}` : "";
+      const codeLabel = isSingleWorkTypeFilter
+        ? `FM-${w.workOrderNumber || "-"}`
+        : `FM-${w.workOrderNumber || "-"} · ${wtLabel}`;
 
       return {
         type: "box",
         layout: "vertical",
-        backgroundColor: "#FFFFFF",
+        backgroundColor: "#F8FAFC",
         borderColor: "#E2E8F0",
         borderWidth: "1px",
         cornerRadius: "md",
-        paddingAll: "sm",
-        spacing: "xs",
+        paddingAll: "xs",
+        paddingStart: "sm",
+        paddingEnd: "sm",
         contents: [
           {
             type: "box",
@@ -305,7 +262,7 @@ function buildFlexBubble(params: {
             contents: [
               {
                 type: "text",
-                text: `FM-${w.workOrderNumber || "-"} · ${wtLabel}`,
+                text: codeLabel,
                 size: "xs",
                 weight: "bold",
                 color: "#1D4ED8",
@@ -318,8 +275,8 @@ function buildFlexBubble(params: {
                 cornerRadius: "sm",
                 paddingStart: "sm",
                 paddingEnd: "sm",
-                paddingTop: "2px",
-                paddingBottom: "2px",
+                paddingTop: "1px",
+                paddingBottom: "1px",
                 contents: [
                   {
                     type: "text",
@@ -339,7 +296,7 @@ function buildFlexBubble(params: {
             weight: "bold",
             color: "#0F172A",
             wrap: true,
-            maxLines: 2,
+            maxLines: 1,
           },
           {
             type: "text",
@@ -347,6 +304,7 @@ function buildFlexBubble(params: {
             size: "xxs",
             color: "#64748B",
             wrap: true,
+            maxLines: 1,
           },
         ],
       };
@@ -355,8 +313,8 @@ function buildFlexBubble(params: {
     bodyContents.push({
       type: "box",
       layout: "vertical",
-      margin: "sm",
-      spacing: "sm",
+      margin: "xs",
+      spacing: "xs",
       contents: itemRows,
     });
 

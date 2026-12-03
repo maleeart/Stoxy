@@ -1021,19 +1021,6 @@ export default function LineSummarySettingsPage() {
                         </div>
                       )}
 
-                      {/* Work Type Breakdown */}
-                      {settings.includeWorkTypeBreakdown && previewData.workTypeBreakdown.length > 0 && (
-                        <div className="bg-[#F8FAFC] border border-slate-200 rounded-lg p-2.5 space-y-1">
-                          <p className="text-[11px] font-bold text-slate-800">แยกตามประเภทงาน</p>
-                          {previewData.workTypeBreakdown.map((wt) => (
-                            <div key={wt.workType} className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="text-slate-600 truncate">• {wt.workType}</span>
-                              <span className="font-bold text-[#1D4ED8] shrink-0">{wt.detail}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
                       {/* Sample Work Order Cards */}
                       {previewData.displayOrders.length === 0 ? (
                         <div className="bg-[#ECFDF5] rounded-lg py-3 px-2 text-center">
@@ -1049,11 +1036,12 @@ export default function LineSummarySettingsPage() {
                             return (
                               <div
                                 key={w.id}
-                                className="border border-slate-200 rounded-lg p-2 space-y-0.5 bg-white"
+                                className="border border-slate-200 rounded-lg px-2.5 py-1.5 space-y-0.5 bg-[#F8FAFC]"
                               >
                                 <div className="flex items-center justify-between gap-1.5">
                                   <span className="text-[11px] font-bold text-[#1D4ED8] truncate">
-                                    FM-{w.workOrderNumber} · {teamToWorkType(w.workType)}
+                                    FM-{w.workOrderNumber}
+                                    {selectedGroup?.workTypesFilter?.length === 1 ? "" : ` · ${teamToWorkType(w.workType)}`}
                                   </span>
                                   <span
                                     style={{ backgroundColor: stMeta.bgHex, color: stMeta.textHex }}
