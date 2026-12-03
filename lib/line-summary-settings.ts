@@ -1,5 +1,17 @@
 import type { FMWorkOrderStatus } from "@/types";
 
+export interface LineGroupConfig {
+  groupId: string;
+  groupName: string;
+  isActive: boolean;
+  isEnabled: boolean;
+  workTypesFilter: string[];
+  lastMorningSentDate?: string;
+  lastEveningSentDate?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
 export interface LineSummarySettings {
   enabled: boolean;
   morningEnabled: boolean;
@@ -12,13 +24,11 @@ export interface LineSummarySettings {
   eveningTitle: string;
   eveningStatuses: FMWorkOrderStatus[];
   includeWorkTypeBreakdown: boolean;
-  workTypesFilter: string[];
+  workTypesFilter?: string[];
   showActionButton: boolean;
   buttonLabel: string;
   appBaseUrl: string;
   customFooterNote: string;
-  lastMorningSentDate?: string;
-  lastEveningSentDate?: string;
 }
 
 export const DEFAULT_LINE_SUMMARY_SETTINGS: LineSummarySettings = {
@@ -33,7 +43,6 @@ export const DEFAULT_LINE_SUMMARY_SETTINGS: LineSummarySettings = {
   eveningTitle: "สรุปใบงาน FM ประจำวัน",
   eveningStatuses: ["pending", "waiting_parts", "pending_review"],
   includeWorkTypeBreakdown: true,
-  workTypesFilter: [],
   showActionButton: true,
   buttonLabel: "ดูรายละเอียดใบงาน FM",
   appBaseUrl: "",

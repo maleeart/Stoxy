@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
-import { getAdminDb } from "@/lib/firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
+import { ensureLegacyLineGroupsSeeded, getAdminDb } from "@/lib/firebase-admin";
 import {
   DEFAULT_LINE_SUMMARY_SETTINGS,
   FM_STATUS_OPTIONS,
+  type LineGroupConfig,
   type LineSummarySettings,
 } from "@/lib/line-summary-settings";
-import type { FMWorkOrderStatus } from "@/types";
+import { teamToWorkType, type FMWorkOrderStatus } from "@/types";
 
 const LINE_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
@@ -64,15 +66,6 @@ function toDateFromFirestore(ts: any): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
-function normalizeWorkTypeLabel(raw?: string | null): string {
-  const s = (raw || "").trim();
-  if (!s) return "งานไฟฟ้า";
-  if (s.includes("ปรับอากาศ") || s.includes("แอร์")) return "งานระบบปรับอากาศ";
-  if (s.includes("ประปา")) return "งานประปา";
-  if (s.includes("ไฟฟ้า")) return "งานไฟฟ้า";
-  return s;
-}
-
 function resolveAppBaseUrl(reqUrl: URL, settingsBaseUrl?: string): string {
   const cleanSettings = (settingsBaseUrl || "").trim().replace(/\/$/, "");
   if (cleanSettings.startsWith("https://")) return cleanSettings;
@@ -96,6 +89,7 @@ function getStoxyIconUrl(baseUrl: string): string | undefined {
 function buildFlexBubble(params: {
   mode: "morning" | "evening";
   title: string;
+  filterSubtitle?: string;
   thaiToday: string;
   statusesToShow: FMWorkOrderStatus[];
   statusCounts: Record<string, number>;
@@ -113,6 +107,7 @@ function buildFlexBubble(params: {
   const {
     mode,
     title,
+    filterSubtitle,
     thaiToday,
     statusesToShow,
     statusCounts,
@@ -284,7 +279,7 @@ function buildFlexBubble(params: {
 
     const itemRows: any[] = displayOrders.map((w) => {
       const stMeta = FM_STATUS_OPTIONS.find((s) => s.value === w.status) || FM_STATUS_OPTIONS[0];
-      const wtLabel = normalizeWorkTypeLabel(w.workType);
+      const wtLabel = teamToWorkType(w.workType);
       const reqDate = toDateFromFirestore(w.requestDate);
       const dStr = reqDate ? getBangkokThaiDate(reqDate) : "-";
       const repText = w.status === "waiting_parts" && w.repDocNumber ? ` · ${w.repDocNumber}` : "";
@@ -387,6 +382,62 @@ function buildFlexBubble(params: {
     });
   }
 
+  const headerContents: any[] = [
+    {
+      type: "box",
+      layout: "horizontal",
+      justifyContent: "space-between",
+      alignItems: "center",
+      contents: [
+        {
+          type: "box",
+          layout: "vertical",
+          backgroundColor: "#FBBF24",
+          cornerRadius: "sm",
+          paddingStart: "sm",
+          paddingEnd: "sm",
+          paddingTop: "2px",
+          paddingBottom: "2px",
+          contents: [
+            {
+              type: "text",
+              text: mode === "morning" ? "☀️ STOXY MORNING" : "🌆 STOXY EVENING",
+              size: "xxs",
+              weight: "bold",
+              color: "#0F172A",
+            },
+          ],
+        },
+        {
+          type: "text",
+          text: thaiToday,
+          size: "xs",
+          color: "#DBEAFE",
+          align: "end",
+        },
+      ],
+    },
+    {
+      type: "text",
+      text: title || (mode === "morning" ? "แจ้งเตือนใบงาน FM" : "สรุปใบงาน FM ประจำวัน"),
+      size: "lg",
+      weight: "bold",
+      color: "#FFFFFF",
+      wrap: true,
+      margin: "sm",
+    },
+  ];
+
+  if (filterSubtitle) {
+    headerContents.push({
+      type: "text",
+      text: filterSubtitle,
+      size: "xs",
+      color: "#BFDBFE",
+      wrap: true,
+    });
+  }
+
   const bubble: any = {
     type: "bubble",
     size: "mega",
@@ -396,51 +447,7 @@ function buildFlexBubble(params: {
       backgroundColor: "#1D4ED8",
       paddingAll: "lg",
       spacing: "xs",
-      contents: [
-        {
-          type: "box",
-          layout: "horizontal",
-          justifyContent: "space-between",
-          alignItems: "center",
-          contents: [
-            {
-              type: "box",
-              layout: "vertical",
-              backgroundColor: "#FBBF24",
-              cornerRadius: "sm",
-              paddingStart: "sm",
-              paddingEnd: "sm",
-              paddingTop: "2px",
-              paddingBottom: "2px",
-              contents: [
-                {
-                  type: "text",
-                  text: mode === "morning" ? "☀️ STOXY MORNING" : "🌆 STOXY EVENING",
-                  size: "xxs",
-                  weight: "bold",
-                  color: "#0F172A",
-                },
-              ],
-            },
-            {
-              type: "text",
-              text: thaiToday,
-              size: "xs",
-              color: "#DBEAFE",
-              align: "end",
-            },
-          ],
-        },
-        {
-          type: "text",
-          text: title || (mode === "morning" ? "แจ้งเตือนใบงาน FM" : "สรุปใบงาน FM ประจำวัน"),
-          size: "lg",
-          weight: "bold",
-          color: "#FFFFFF",
-          wrap: true,
-          margin: "sm",
-        },
-      ],
+      contents: headerContents,
     },
     body: {
       type: "box",
@@ -490,7 +497,6 @@ async function sendLineMessage(to: string, messageObj: any, fallbackText: string
     }),
   });
 
-  // Fallback without iconUrl or fallback to plain text if Flex fails
   if (!res.ok && res.status === 400) {
     if (iconUrl) {
       res = await fetch("https://api.line.me/v2/bot/message/push", {
@@ -539,16 +545,9 @@ async function handleSummary(req: Request) {
     return NextResponse.json({ ok: false, error: "LINE_CHANNEL_ACCESS_TOKEN is not configured" }, { status: 500 });
   }
 
-  const groupIds = (process.env.LINE_GROUP_ID ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (groupIds.length === 0) {
-    return NextResponse.json({ ok: false, error: "LINE_GROUP_ID is not configured" }, { status: 400 });
-  }
-
   const db = getAdminDb();
+  await ensureLegacyLineGroupsSeeded(db);
+
   const settingsSnap = await db.collection("settings").doc("line_summary").get();
   const settings: LineSummarySettings = {
     ...DEFAULT_LINE_SUMMARY_SETTINGS,
@@ -560,6 +559,8 @@ async function handleSummary(req: Request) {
   const thaiToday = getBangkokThaiDate(now);
   const currentMinutes = getBangkokMinutes(now);
 
+  const targetGroupIdParam = (url.searchParams.get("groupId") || "").trim();
+  const isTestSingleGroup = Boolean(targetGroupIdParam);
   const modeParam = url.searchParams.get("mode");
   let mode: "morning" | "evening" = "morning";
 
@@ -572,27 +573,20 @@ async function handleSummary(req: Request) {
     const morningTarget = parseHHmmToMinutes(settings.morningTime) ?? 8 * 60 + 30;
     const eveningTarget = parseHHmmToMinutes(settings.eveningTime) ?? 17 * 60;
 
-    const shouldSendMorning =
-      settings.morningEnabled &&
-      settings.lastMorningSentDate !== todayKey &&
-      currentMinutes >= morningTarget &&
-      currentMinutes < morningTarget + 45;
+    const inMorningWindow =
+      settings.morningEnabled && currentMinutes >= morningTarget && currentMinutes < morningTarget + 45;
+    const inEveningWindow =
+      settings.eveningEnabled && currentMinutes >= eveningTarget && currentMinutes < eveningTarget + 45;
 
-    const shouldSendEvening =
-      settings.eveningEnabled &&
-      settings.lastEveningSentDate !== todayKey &&
-      currentMinutes >= eveningTarget &&
-      currentMinutes < eveningTarget + 45;
-
-    if (shouldSendMorning) {
+    if (inMorningWindow) {
       mode = "morning";
-    } else if (shouldSendEvening) {
+    } else if (inEveningWindow) {
       mode = "evening";
     } else {
       return NextResponse.json({
         ok: true,
         skipped: true,
-        reason: "Not within scheduled window or already sent today",
+        reason: "Not within scheduled window",
         currentMinutes,
         morningTarget,
         eveningTarget,
@@ -602,140 +596,197 @@ async function handleSummary(req: Request) {
     mode = currentMinutes < 12 * 60 ? "morning" : "evening";
   }
 
-  const snap = await db.collection("fm_workorders").get();
-  let workOrders = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+  // Resolve target groups
+  let targetGroups: LineGroupConfig[] = [];
 
-  // Filter by workTypesFilter if admin selected specific work types
-  if (settings.workTypesFilter && settings.workTypesFilter.length > 0) {
-    const allowedSet = new Set(settings.workTypesFilter);
-    workOrders = workOrders.filter((w) => allowedSet.has(normalizeWorkTypeLabel(w.workType)));
+  if (isTestSingleGroup) {
+    const gSnap = await db.collection("line_groups").doc(targetGroupIdParam).get();
+    if (!gSnap.exists) {
+      return NextResponse.json({ ok: false, error: "ไม่พบข้อมูลกลุ่ม LINE ที่เลือก" }, { status: 404 });
+    }
+    const gData = gSnap.data() as LineGroupConfig;
+    if (gData.isActive === false) {
+      return NextResponse.json({ ok: false, error: "บอทไม่ได้อยู่ในกลุ่มนี้แล้ว" }, { status: 400 });
+    }
+    targetGroups = [{ ...gData, groupId: gSnap.id }];
+  } else {
+    const groupsSnap = await db.collection("line_groups").get();
+    const enabledGroups = groupsSnap.docs
+      .map((d) => ({ ...(d.data() as LineGroupConfig), groupId: d.id }))
+      .filter((g) => g.isActive === true && g.isEnabled === true);
+
+    if (enabledGroups.length === 0) {
+      return NextResponse.json({
+        ok: true,
+        skipped: true,
+        reason: "ยังไม่มีกลุ่ม LINE ที่เปิดรับสรุปรายวันใน /settings/line",
+      });
+    }
+
+    if (modeParam === "auto") {
+      targetGroups = enabledGroups.filter((g) =>
+        mode === "morning" ? g.lastMorningSentDate !== todayKey : g.lastEveningSentDate !== todayKey
+      );
+      if (targetGroups.length === 0) {
+        return NextResponse.json({
+          ok: true,
+          skipped: true,
+          reason: "ส่งสรุปรอบนี้ให้ครบทุกกลุ่มแล้วในวันนี้",
+        });
+      }
+    } else {
+      targetGroups = enabledGroups;
+    }
   }
 
-  const statusCounts: Record<string, number> = {
-    pending: workOrders.filter((w) => w.status === "pending").length,
-    waiting_parts: workOrders.filter((w) => w.status === "waiting_parts").length,
-    pending_review: workOrders.filter((w) => w.status === "pending_review").length,
-    completed: workOrders.filter((w) => w.status === "completed").length,
-    rejected: workOrders.filter((w) => w.status === "rejected").length,
-  };
-
-  const newTodayCount = workOrders.filter((w) => {
-    const d = toDateFromFirestore(w.createdAt || w.requestDate);
-    return d && getBangkokDateKey(d) === todayKey;
-  }).length;
-
-  const completedTodayCount = workOrders.filter((w) => {
-    if (w.status !== "completed") return false;
-    const d = toDateFromFirestore(w.approvedAt || w.completedAt || w.updatedAt);
-    return d && getBangkokDateKey(d) === todayKey;
-  }).length;
+  const woSnap = await db.collection("fm_workorders").get();
+  const allWorkOrders = woSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
 
   const statusesToShow: FMWorkOrderStatus[] =
     mode === "morning"
       ? (settings.morningStatuses?.length ? settings.morningStatuses : ["pending"])
       : (settings.eveningStatuses?.length ? settings.eveningStatuses : ["pending", "waiting_parts", "pending_review"]);
-
   const statusSet = new Set(statusesToShow);
-  const matchingOrders = workOrders
-    .filter((w) => statusSet.has(w.status))
-    .sort((a, b) => {
-      const da = toDateFromFirestore(a.requestDate)?.getTime() ?? 0;
-      const dbTime = toDateFromFirestore(b.requestDate)?.getTime() ?? 0;
-      return da - dbTime;
-    });
-
   const maxItems = Math.max(1, Math.min(20, settings.morningMaxItems || 15));
-  const displayOrders = matchingOrders.slice(0, maxItems);
-
-  // Build workType breakdown
-  const wtSet = new Set<string>();
-  for (const w of matchingOrders) {
-    wtSet.add(normalizeWorkTypeLabel(w.workType));
-  }
-  const workTypeBreakdown = Array.from(wtSet).map((wt) => {
-    const wtOrders = matchingOrders.filter((w) => normalizeWorkTypeLabel(w.workType) === wt);
-    if (mode === "morning") {
-      return { workType: wt, count: wtOrders.length, detail: `${wtOrders.length} ใบงาน` };
-    }
-    const p = wtOrders.filter((w) => w.status === "pending").length;
-    const wp = wtOrders.filter((w) => w.status === "waiting_parts").length;
-    const pr = wtOrders.filter((w) => w.status === "pending_review").length;
-    const ct = workOrders.filter(
-      (w) =>
-        w.status === "completed" &&
-        normalizeWorkTypeLabel(w.workType) === wt &&
-        (() => {
-          const d = toDateFromFirestore(w.approvedAt || w.completedAt || w.updatedAt);
-          return d && getBangkokDateKey(d) === todayKey;
-        })()
-    ).length;
-    return {
-      workType: wt,
-      count: wtOrders.length,
-      detail: `รอ ${p} | รอของ ${wp} | ตรวจ ${pr} | เสร็จ ${ct}`,
-    };
-  });
 
   const baseUrl = resolveAppBaseUrl(url, settings.appBaseUrl);
   const fmUrl = baseUrl ? `${baseUrl}/fm` : "";
   const iconUrl = getStoxyIconUrl(baseUrl);
   const title = mode === "morning" ? settings.morningTitle : settings.eveningTitle;
 
-  const bubble = buildFlexBubble({
-    mode,
-    title,
-    thaiToday,
-    statusesToShow,
-    statusCounts,
-    newTodayCount,
-    completedTodayCount,
-    workTypeBreakdown,
-    displayOrders,
-    totalMatchingOrders: matchingOrders.length,
-    includeWorkTypeBreakdown: settings.includeWorkTypeBreakdown,
-    showActionButton: settings.showActionButton,
-    buttonLabel: settings.buttonLabel,
-    fmUrl,
-    customFooterNote: settings.customFooterNote || "",
-  });
-
-  const fallbackText = `${title} (${thaiToday})\nใบงานตามสถานะที่เลือก: ${matchingOrders.length} ใบงาน${fmUrl ? `\nดูรายละเอียด: ${fmUrl}` : ""}`;
-
-  const flexMessage = {
-    type: "flex",
-    altText: `${title} (${thaiToday}) - ${matchingOrders.length} ใบงาน`.slice(0, 390),
-    contents: bubble,
-  };
-
   const pushResults = await Promise.all(
-    groupIds.map(async (to) => {
-      const res = await sendLineMessage(to, flexMessage, fallbackText, iconUrl);
+    targetGroups.map(async (group) => {
+      const groupFilter = Array.isArray(group.workTypesFilter) ? group.workTypesFilter : [];
+      const workOrders =
+        groupFilter.length > 0
+          ? allWorkOrders.filter((w) => groupFilter.includes(teamToWorkType(w.workType)))
+          : allWorkOrders;
+
+      const statusCounts: Record<string, number> = {
+        pending: workOrders.filter((w) => w.status === "pending").length,
+        waiting_parts: workOrders.filter((w) => w.status === "waiting_parts").length,
+        pending_review: workOrders.filter((w) => w.status === "pending_review").length,
+        completed: workOrders.filter((w) => w.status === "completed").length,
+        rejected: workOrders.filter((w) => w.status === "rejected").length,
+      };
+
+      const newTodayCount = workOrders.filter((w) => {
+        const d = toDateFromFirestore(w.createdAt || w.requestDate);
+        return d && getBangkokDateKey(d) === todayKey;
+      }).length;
+
+      const completedTodayCount = workOrders.filter((w) => {
+        if (w.status !== "completed") return false;
+        const d = toDateFromFirestore(w.approvedAt || w.completedAt || w.updatedAt);
+        return d && getBangkokDateKey(d) === todayKey;
+      }).length;
+
+      const matchingOrders = workOrders
+        .filter((w) => statusSet.has(w.status))
+        .sort((a, b) => {
+          const da = toDateFromFirestore(a.requestDate)?.getTime() ?? 0;
+          const dbTime = toDateFromFirestore(b.requestDate)?.getTime() ?? 0;
+          return da - dbTime;
+        });
+
+      const displayOrders = matchingOrders.slice(0, maxItems);
+
+      const wtSet = new Set<string>();
+      for (const w of matchingOrders) {
+        wtSet.add(teamToWorkType(w.workType));
+      }
+      const workTypeBreakdown = Array.from(wtSet).map((wt) => {
+        const wtOrders = matchingOrders.filter((w) => teamToWorkType(w.workType) === wt);
+        if (mode === "morning") {
+          return { workType: wt, count: wtOrders.length, detail: `${wtOrders.length} ใบงาน` };
+        }
+        const p = wtOrders.filter((w) => w.status === "pending").length;
+        const wp = wtOrders.filter((w) => w.status === "waiting_parts").length;
+        const pr = wtOrders.filter((w) => w.status === "pending_review").length;
+        const ct = workOrders.filter(
+          (w) =>
+            w.status === "completed" &&
+            teamToWorkType(w.workType) === wt &&
+            (() => {
+              const d = toDateFromFirestore(w.approvedAt || w.completedAt || w.updatedAt);
+              return d && getBangkokDateKey(d) === todayKey;
+            })()
+        ).length;
+        return {
+          workType: wt,
+          count: wtOrders.length,
+          detail: `รอ ${p} | รอของ ${wp} | ตรวจ ${pr} | เสร็จ ${ct}`,
+        };
+      });
+
+      const filterSubtitle =
+        groupFilter.length > 0 ? `ประเภทงาน: ${groupFilter.join(", ")}` : "ทุกประเภทงาน";
+
+      const bubble = buildFlexBubble({
+        mode,
+        title,
+        filterSubtitle,
+        thaiToday,
+        statusesToShow,
+        statusCounts,
+        newTodayCount,
+        completedTodayCount,
+        workTypeBreakdown,
+        displayOrders,
+        totalMatchingOrders: matchingOrders.length,
+        includeWorkTypeBreakdown: settings.includeWorkTypeBreakdown,
+        showActionButton: settings.showActionButton,
+        buttonLabel: settings.buttonLabel,
+        fmUrl,
+        customFooterNote: settings.customFooterNote || "",
+      });
+
+      const fallbackText = `${title} (${thaiToday}) [${filterSubtitle}]\nใบงานตามสถานะที่เลือก: ${matchingOrders.length} ใบงาน${fmUrl ? `\nดูรายละเอียด: ${fmUrl}` : ""}`;
+      const flexMessage = {
+        type: "flex",
+        altText: `${title} (${thaiToday}) - ${matchingOrders.length} ใบงาน`.slice(0, 390),
+        contents: bubble,
+      };
+
+      const res = await sendLineMessage(group.groupId, flexMessage, fallbackText, iconUrl);
       const bodyText = await res.text();
-      return { to, status: res.status, ok: res.ok, body: bodyText };
+
+      if (res.ok && !isTestSingleGroup) {
+        await db
+          .collection("line_groups")
+          .doc(group.groupId)
+          .set(
+            {
+              ...(mode === "morning"
+                ? { lastMorningSentDate: todayKey }
+                : { lastEveningSentDate: todayKey }),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+      }
+
+      return {
+        to: group.groupId,
+        groupName: group.groupName,
+        matched: matchingOrders.length,
+        status: res.status,
+        ok: res.ok,
+        body: bodyText,
+      };
     })
   );
 
   const allOk = pushResults.every((r) => r.ok);
-
-  if (allOk) {
-    await db
-      .collection("settings")
-      .doc("line_summary")
-      .set(
-        mode === "morning"
-          ? { lastMorningSentDate: todayKey }
-          : { lastEveningSentDate: todayKey },
-        { merge: true }
-      );
-  }
+  const totalMatched = pushResults.reduce((s, r) => s + r.matched, 0);
 
   return NextResponse.json(
     {
       ok: allOk,
       mode,
       date: todayKey,
-      counts: statusCounts,
-      matched: matchingOrders.length,
+      isTestSingleGroup,
+      matched: pushResults.length === 1 ? pushResults[0].matched : totalMatched,
       pushResults,
     },
     { status: allOk ? 200 : 502 }

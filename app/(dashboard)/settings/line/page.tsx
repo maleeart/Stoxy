@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { doc, getDoc, setDoc } from "firebase/firestore";
@@ -15,10 +15,13 @@ import {
   ExternalLink,
   Eye,
   Loader2,
+  Moon,
+  RefreshCw,
   Save,
   Send,
   Sun,
-  Moon,
+  Trash2,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatDate, toDate } from "@/lib/utils";
@@ -26,6 +29,7 @@ import { WORK_TYPE_OPTIONS, teamToWorkType, type FMWorkOrderStatus } from "@/typ
 import {
   DEFAULT_LINE_SUMMARY_SETTINGS,
   FM_STATUS_OPTIONS,
+  type LineGroupConfig,
   type LineSummarySettings,
 } from "@/lib/line-summary-settings";
 
@@ -35,12 +39,16 @@ const MORNING_TIMES = ["07:00", "07:30", "08:00", "08:30", "09:00", "09:30", "10
 const EVENING_TIMES = ["15:00", "15:30", "16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00"];
 
 export default function LineSummarySettingsPage() {
-  const { stoxyUser } = useAuth();
+  const { firebaseUser, stoxyUser } = useAuth();
   const router = useRouter();
   const isAdmin = stoxyUser?.role === "admin" || stoxyUser?.role === "manager";
 
   const [settings, setSettings] = useState<LineSummarySettings>(DEFAULT_LINE_SUMMARY_SETTINGS);
+  const [groups, setGroups] = useState<LineGroupConfig[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [refreshingGroups, setRefreshingGroups] = useState(false);
+  const [savingGroupIds, setSavingGroupIds] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [testingMode, setTestingMode] = useState<"morning" | "evening" | null>(null);
   const [previewMode, setPreviewMode] = useState<"morning" | "evening">("morning");
@@ -51,13 +59,84 @@ export default function LineSummarySettingsPage() {
     staleTime: 1000 * 60 * 2,
   });
 
+  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    if (!firebaseUser) return {};
+    const token = await firebaseUser.getIdToken();
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+  }, [firebaseUser]);
+
+  const loadGroups = useCallback(
+    async (refreshNames = false) => {
+      if (!firebaseUser) return;
+      if (refreshNames) setRefreshingGroups(true);
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch(`/api/settings/line-groups${refreshNames ? "?refresh=1" : ""}`, {
+          headers,
+        });
+        const data = await res.json();
+        if (data.ok && Array.isArray(data.groups)) {
+          setGroups(data.groups);
+          setSelectedGroupId((prev) => {
+            if (prev && data.groups.some((g: LineGroupConfig) => g.groupId === prev && g.isActive)) {
+              return prev;
+            }
+            const firstEnabled = data.groups.find((g: LineGroupConfig) => g.isActive && g.isEnabled);
+            const firstActive = data.groups.find((g: LineGroupConfig) => g.isActive);
+            return firstEnabled?.groupId || firstActive?.groupId || "";
+          });
+          if (refreshNames) toast.success("อัปเดตรายชื่อกลุ่ม LINE เรียบร้อยแล้ว");
+        }
+      } catch {
+        if (refreshNames) toast.error("ไม่สามารถโหลดรายชื่อกลุ่มได้");
+      } finally {
+        if (refreshNames) setRefreshingGroups(false);
+      }
+    },
+    [firebaseUser, getAuthHeaders]
+  );
+
+  useEffect(() => {
+    if (!firebaseUser || !isAdmin) {
+      setLoading(false);
+      return;
+    }
+    Promise.all([
+      getDoc(REF).then((snap) => {
+        const origin = typeof window !== "undefined" ? window.location.origin : "";
+        if (snap.exists()) {
+          const data = snap.data() as Partial<LineSummarySettings>;
+          setSettings({
+            ...DEFAULT_LINE_SUMMARY_SETTINGS,
+            ...data,
+            appBaseUrl: data.appBaseUrl || origin,
+          });
+        } else {
+          setSettings({
+            ...DEFAULT_LINE_SUMMARY_SETTINGS,
+            appBaseUrl: origin,
+          });
+        }
+      }),
+      loadGroups(false),
+    ]).finally(() => setLoading(false));
+  }, [firebaseUser, isAdmin, loadGroups]);
+
+  const selectedGroup = useMemo(
+    () => groups.find((g) => g.groupId === selectedGroupId) || null,
+    [groups, selectedGroupId]
+  );
+
   const previewData = useMemo(() => {
     const todayStr = new Date().toDateString();
-    let orders = fmWorkOrders;
-    if (settings.workTypesFilter && settings.workTypesFilter.length > 0) {
-      const allowed = new Set(settings.workTypesFilter);
-      orders = orders.filter((w) => allowed.has(teamToWorkType(w.workType)));
-    }
+    const activeFilter = selectedGroup?.workTypesFilter || [];
+    const orders =
+      activeFilter.length > 0
+        ? fmWorkOrders.filter((w) => activeFilter.includes(teamToWorkType(w.workType)))
+        : fmWorkOrders;
 
     const statusCounts: Record<string, number> = {
       pending: orders.filter((w) => w.status === "pending").length,
@@ -80,8 +159,12 @@ export default function LineSummarySettingsPage() {
 
     const statusesToShow: FMWorkOrderStatus[] =
       previewMode === "morning"
-        ? (settings.morningStatuses?.length ? settings.morningStatuses : ["pending"])
-        : (settings.eveningStatuses?.length ? settings.eveningStatuses : ["pending", "waiting_parts", "pending_review"]);
+        ? settings.morningStatuses?.length
+          ? settings.morningStatuses
+          : ["pending"]
+        : settings.eveningStatuses?.length
+        ? settings.eveningStatuses
+        : ["pending", "waiting_parts", "pending_review"];
 
     const statusSet = new Set(statusesToShow);
     const matchingOrders = orders.filter((w) => statusSet.has(w.status));
@@ -109,6 +192,9 @@ export default function LineSummarySettingsPage() {
     });
 
     const maxShow = Math.min(settings.morningMaxItems || 15, 5);
+    const filterSubtitle =
+      activeFilter.length > 0 ? `ประเภทงาน: ${activeFilter.join(", ")}` : "ทุกประเภทงาน";
+
     return {
       statusCounts,
       newTodayCount,
@@ -117,29 +203,9 @@ export default function LineSummarySettingsPage() {
       matchingOrders,
       displayOrders: matchingOrders.slice(0, maxShow),
       workTypeBreakdown,
+      filterSubtitle,
     };
-  }, [fmWorkOrders, settings, previewMode]);
-
-  useEffect(() => {
-    getDoc(REF)
-      .then((snap) => {
-        const origin = typeof window !== "undefined" ? window.location.origin : "";
-        if (snap.exists()) {
-          const data = snap.data() as Partial<LineSummarySettings>;
-          setSettings({
-            ...DEFAULT_LINE_SUMMARY_SETTINGS,
-            ...data,
-            appBaseUrl: data.appBaseUrl || origin,
-          });
-        } else {
-          setSettings({
-            ...DEFAULT_LINE_SUMMARY_SETTINGS,
-            appBaseUrl: origin,
-          });
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  }, [fmWorkOrders, settings, previewMode, selectedGroup]);
 
   if (!isAdmin) {
     return (
@@ -147,6 +213,56 @@ export default function LineSummarySettingsPage() {
         <div className="text-center py-24 text-gray-400">เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น</div>
       </AppShell>
     );
+  }
+
+  async function patchGroup(groupId: string, patch: Partial<Pick<LineGroupConfig, "isEnabled" | "workTypesFilter">>) {
+    setGroups((prev) =>
+      prev.map((g) => (g.groupId === groupId ? { ...g, ...patch } : g))
+    );
+    setSavingGroupIds((prev) => new Set(prev).add(groupId));
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/settings/line-groups", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ groupId, ...patch }),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error);
+    } catch {
+      toast.error("บันทึกการตั้งค่ากลุ่มไม่สำเร็จ");
+      loadGroups(false);
+    } finally {
+      setSavingGroupIds((prev) => {
+        const next = new Set(prev);
+        next.delete(groupId);
+        return next;
+      });
+    }
+  }
+
+  async function handleDeleteInactiveGroup(groupId: string, groupName: string) {
+    if (!confirm(`ลบรายการกลุ่ม "${groupName}" ออกจากประวัติ?`)) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/settings/line-groups?groupId=${encodeURIComponent(groupId)}`, {
+        method: "DELETE",
+        headers,
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setGroups((prev) => prev.filter((g) => g.groupId !== groupId));
+        toast.success("ลบรายการกลุ่มแล้ว");
+      }
+    } catch {
+      toast.error("ลบไม่สำเร็จ");
+    }
+  }
+
+  function toggleGroupWorkType(group: LineGroupConfig, wt: string) {
+    const current = group.workTypesFilter || [];
+    const next = current.includes(wt) ? current.filter((x) => x !== wt) : [...current, wt];
+    patchGroup(group.groupId, { workTypesFilter: next });
   }
 
   function toggleStatus(target: "morningStatuses" | "eveningStatuses", st: FMWorkOrderStatus) {
@@ -159,14 +275,6 @@ export default function LineSummarySettingsPage() {
         return prev;
       }
       return { ...prev, [target]: next };
-    });
-  }
-
-  function toggleWorkType(wt: string) {
-    setSettings((prev) => {
-      const current = prev.workTypesFilter || [];
-      const next = current.includes(wt) ? current.filter((x) => x !== wt) : [...current, wt];
-      return { ...prev, workTypesFilter: next };
     });
   }
 
@@ -183,20 +291,26 @@ export default function LineSummarySettingsPage() {
   }
 
   async function handleTestSend(mode: "morning" | "evening") {
+    if (!selectedGroup || !selectedGroup.isActive) {
+      toast.error("กรุณาเลือกกลุ่ม LINE ที่บอทอยู่ในกลุ่มก่อนกดส่งทดสอบครับ");
+      return;
+    }
     setTestingMode(mode);
     try {
-      // Save current settings first so test reflects latest edits
       await setDoc(REF, settings, { merge: true });
+      const headers = await getAuthHeaders();
       const res = await fetch("/api/settings/line-test", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode }),
+        headers,
+        body: JSON.stringify({ mode, groupId: selectedGroup.groupId }),
       });
       const data = await res.json();
       if (data.ok) {
-        toast.success(`ส่งทดสอบรอบ${mode === "morning" ? "เช้า" : "เย็น"}เข้ากลุ่ม LINE แล้ว (${data.matched ?? 0} ใบงาน)`);
+        toast.success(
+          `ส่งทดสอบรอบ${mode === "morning" ? "เช้า" : "เย็น"}เข้ากลุ่ม "${selectedGroup.groupName}" แล้ว (${data.matched ?? 0} ใบงาน)`
+        );
       } else {
-        toast.error(data.error || "ส่งไม่สำเร็จ กรุณาตรวจสอบ ENV ใน Vercel");
+        toast.error(data.error || "ส่งไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า");
       }
     } catch {
       toast.error("ไม่สามารถส่งข้อความทดสอบได้");
@@ -204,6 +318,9 @@ export default function LineSummarySettingsPage() {
       setTestingMode(null);
     }
   }
+
+  const activeGroups = groups.filter((g) => g.isActive);
+  const enabledGroupsCount = activeGroups.filter((g) => g.isEnabled).length;
 
   return (
     <AppShell title="ตั้งค่าแจ้งเตือน LINE">
@@ -228,10 +345,10 @@ export default function LineSummarySettingsPage() {
         <div>
           <h2 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
             <Bell className="w-5 h-5 text-[#1D4ED8]" />
-            ตั้งค่าแจ้งเตือนและสรุปใบงาน FM ทาง LINE
+            ตั้งค่าแจ้งเตือนและสรุปใบงาน FM ทาง LINE (รองรับหลายกลุ่ม)
           </h2>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-            กำหนดเวลาส่ง ข้อความ กลุ่มสถานะที่แสดง และปุ่มลิงก์เข้าดูรายละเอียดบน Stoxy
+            เชิญบอทเข้ากลุ่มเพื่อลงทะเบียนอัตโนมัติ แยกประเภทงานอิสระต่อกลุ่ม พร้อมดูตัวอย่างและทดสอบส่งรายกลุ่ม
           </p>
         </div>
 
@@ -245,346 +362,455 @@ export default function LineSummarySettingsPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left: Settings Form */}
             <div className="lg:col-span-7 space-y-5">
-            {/* Master Toggle */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-5 flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-bold text-gray-900 dark:text-white">เปิดใช้งานการส่งสรุปรายวันอัตโนมัติ</p>
-                <p className="text-xs text-gray-400 mt-0.5">ส่งเข้ากลุ่ม LINE ตามเวลาที่กำหนดด้านล่าง (เวลาไทย UTC+7)</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))}
-                className={cn(
-                  "px-4 py-1.5 rounded-full text-xs font-bold transition-all",
-                  settings.enabled
-                    ? "bg-emerald-500 text-white"
-                    : "bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
-                )}
-              >
-                {settings.enabled ? "เปิดใช้งาน" : "ปิดอยู่"}
-              </button>
-            </div>
-
-            {/* Morning Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-amber-200/70 dark:border-amber-900/50 p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 flex items-center justify-center">
-                    <Sun className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-gray-900 dark:text-white">รอบเช้า (แจ้งเตือนงานค้าง)</h3>
-                    <p className="text-xs text-gray-400">กำหนดเวลาและกลุ่มสถานะที่จะส่งช่วงเช้า</p>
-                  </div>
+              {/* Master Toggle */}
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-5 flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-bold text-gray-900 dark:text-white">เปิดใช้งานการส่งสรุปรายวันอัตโนมัติ</p>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    ส่งเข้ากลุ่มที่เปิดรับสรุป ({enabledGroupsCount}/{activeGroups.length} กลุ่ม) ตามเวลาไทย UTC+7
+                  </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSettings((s) => ({ ...s, morningEnabled: !s.morningEnabled }))}
+                  onClick={() => setSettings((s) => ({ ...s, enabled: !s.enabled }))}
                   className={cn(
-                    "px-3 py-1 rounded-full text-xs font-bold transition-all",
-                    settings.morningEnabled
-                      ? "bg-amber-500 text-white"
-                      : "bg-gray-200 dark:bg-gray-700 text-gray-500"
-                  )}
-                >
-                  {settings.morningEnabled ? "เปิด" : "ปิด"}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                    <Clock className="w-3 h-3 inline mr-1" /> เวลาส่งรอบเช้า
-                  </label>
-                  <select
-                    value={settings.morningTime}
-                    onChange={(e) => setSettings((s) => ({ ...s, morningTime: e.target.value }))}
-                    className="input-field"
-                  >
-                    {MORNING_TIMES.map((t) => (
-                      <option key={t} value={t}>{t} น.</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                    จำนวนรายการสูงสุดในข้อความ
-                  </label>
-                  <select
-                    value={settings.morningMaxItems}
-                    onChange={(e) => setSettings((s) => ({ ...s, morningMaxItems: Number(e.target.value) }))}
-                    className="input-field"
-                  >
-                    {[5, 10, 15, 20].map((n) => (
-                      <option key={n} value={n}>{n} รายการ</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                  หัวข้อข้อความรอบเช้า
-                </label>
-                <input
-                  value={settings.morningTitle}
-                  onChange={(e) => setSettings((s) => ({ ...s, morningTitle: e.target.value }))}
-                  placeholder="แจ้งเตือนใบงาน FM ประจำเช้า"
-                  className="input-field"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
-                  กลุ่มสถานะที่ต้องการแจ้งเตือนรอบเช้า
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {FM_STATUS_OPTIONS.map((st) => {
-                    const active = settings.morningStatuses.includes(st.value);
-                    return (
-                      <button
-                        key={st.value}
-                        type="button"
-                        onClick={() => toggleStatus("morningStatuses", st.value)}
-                        className={cn(
-                          "px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all",
-                          active
-                            ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                            : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
-                        )}
-                      >
-                        {st.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-gray-100 dark:border-gray-800 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => handleTestSend("morning")}
-                  disabled={testingMode !== null}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl transition-colors disabled:opacity-50"
-                >
-                  {testingMode === "morning" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  ทดสอบส่งรอบเช้าทันที
-                </button>
-              </div>
-            </div>
-
-            {/* Evening Card */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-blue-200/70 dark:border-blue-900/50 p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-[#1D4ED8] dark:text-blue-300 flex items-center justify-center">
-                    <Moon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-gray-900 dark:text-white">รอบเย็น (สรุปประจำวัน)</h3>
-                    <p className="text-xs text-gray-400">สรุปงานเข้าใหม่ เสร็จสิ้นวันนี้ และยอดคงค้าง</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSettings((s) => ({ ...s, eveningEnabled: !s.eveningEnabled }))}
-                  className={cn(
-                    "px-3 py-1 rounded-full text-xs font-bold transition-all",
-                    settings.eveningEnabled
-                      ? "bg-[#1D4ED8] text-white"
-                      : "bg-gray-200 dark:bg-gray-700 text-gray-500"
-                  )}
-                >
-                  {settings.eveningEnabled ? "เปิด" : "ปิด"}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                    <Clock className="w-3 h-3 inline mr-1" /> เวลาส่งรอบเย็น
-                  </label>
-                  <select
-                    value={settings.eveningTime}
-                    onChange={(e) => setSettings((s) => ({ ...s, eveningTime: e.target.value }))}
-                    className="input-field"
-                  >
-                    {EVENING_TIMES.map((t) => (
-                      <option key={t} value={t}>{t} น.</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                    หัวข้อข้อความรอบเย็น
-                  </label>
-                  <input
-                    value={settings.eveningTitle}
-                    onChange={(e) => setSettings((s) => ({ ...s, eveningTitle: e.target.value }))}
-                    placeholder="สรุปใบงาน FM ประจำวัน"
-                    className="input-field"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
-                  กลุ่มสถานะยอดคงค้างที่แสดงในรอบเย็น
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {FM_STATUS_OPTIONS.map((st) => {
-                    const active = settings.eveningStatuses.includes(st.value);
-                    return (
-                      <button
-                        key={st.value}
-                        type="button"
-                        onClick={() => toggleStatus("eveningStatuses", st.value)}
-                        className={cn(
-                          "px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all",
-                          active
-                            ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                            : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
-                        )}
-                      >
-                        {st.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-gray-100 dark:border-gray-800 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => handleTestSend("evening")}
-                  disabled={testingMode !== null}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] dark:text-blue-300 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl transition-colors disabled:opacity-50"
-                >
-                  {testingMode === "evening" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  ทดสอบส่งรอบเย็นทันที
-                </button>
-              </div>
-            </div>
-
-            {/* Content & Action Button */}
-            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-5 space-y-4">
-              <h3 className="text-sm font-bold text-gray-900 dark:text-white">เนื้อหา & ปุ่มกดดูรายละเอียด</h3>
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-gray-800 dark:text-gray-200">แสดงสรุปแยกตามประเภทงาน</p>
-                  <p className="text-[11px] text-gray-400">แยกยอดงานไฟฟ้า, งานระบบปรับอากาศ ฯลฯ ใน Bubble</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSettings((s) => ({ ...s, includeWorkTypeBreakdown: !s.includeWorkTypeBreakdown }))}
-                  className={cn(
-                    "px-3 py-1 rounded-full text-xs font-bold transition-all",
-                    settings.includeWorkTypeBreakdown
+                    "px-4 py-1.5 rounded-full text-xs font-bold transition-all shrink-0",
+                    settings.enabled
                       ? "bg-emerald-500 text-white"
-                      : "bg-gray-200 dark:bg-gray-700 text-gray-500"
+                      : "bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
                   )}
                 >
-                  {settings.includeWorkTypeBreakdown ? "แสดง" : "ซ่อน"}
+                  {settings.enabled ? "เปิดใช้งาน" : "ปิดอยู่"}
                 </button>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
-                  กรองเฉพาะประเภทงาน (ถ้าไม่เลือก = รวมทุกประเภทงาน)
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {WORK_TYPE_OPTIONS.map((wt) => {
-                    const active = settings.workTypesFilter.includes(wt);
-                    return (
-                      <button
-                        key={wt}
-                        type="button"
-                        onClick={() => toggleWorkType(wt)}
-                        className={cn(
-                          "px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all",
-                          active
-                            ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
-                            : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
-                        )}
-                      >
-                        {wt}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1">
-                      <ExternalLink className="w-3.5 h-3.5 text-[#1D4ED8]" /> ปุ่มกดเข้าดูรายละเอียดใบงาน FM
-                    </p>
-                    <p className="text-[11px] text-gray-400">ปุ่มด้านท้าย Bubble สำหรับกดเปิดหน้าใบงาน FM บน Stoxy</p>
+              {/* Manage LINE Groups Card */}
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-emerald-200/70 dark:border-emerald-900/50 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 flex items-center justify-center">
+                      <Users className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                        จัดการกลุ่ม LINE ปลายทาง ({groups.length})
+                      </h3>
+                      <p className="text-xs text-gray-400">
+                        เปิด/ปิดการรับสรุป และเลือกประเภทงานที่ต้องการรับของแต่ละกลุ่ม
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSettings((s) => ({ ...s, showActionButton: !s.showActionButton }))}
+                    onClick={() => loadGroups(true)}
+                    disabled={refreshingGroups}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 rounded-xl transition-colors disabled:opacity-50"
+                  >
+                    <RefreshCw className={cn("w-3.5 h-3.5", refreshingGroups && "animate-spin")} />
+                    รีเฟรชชื่อกลุ่ม
+                  </button>
+                </div>
+
+                {groups.length === 0 ? (
+                  <div className="rounded-xl bg-gray-50 dark:bg-gray-800/60 border border-dashed border-gray-200 dark:border-gray-700 p-5 text-center space-y-1.5">
+                    <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">
+                      ยังไม่มีกลุ่ม LINE ที่ลงทะเบียนในระบบ
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      เชิญบอท Stoxy เข้ากลุ่ม LINE (หรือพิมพ์ข้อความในกลุ่มที่มีบอทอยู่แล้ว 1 ครั้ง) ระบบจะดึงชื่อกลุ่มขึ้นมาแสดงให้อัตโนมัติครับ
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {groups.map((group) => {
+                      const isSelected = selectedGroupId === group.groupId;
+                      const isSavingThis = savingGroupIds.has(group.groupId);
+                      const isAllWorkTypes = !group.workTypesFilter || group.workTypesFilter.length === 0;
+
+                      return (
+                        <div
+                          key={group.groupId}
+                          onClick={() => group.isActive && setSelectedGroupId(group.groupId)}
+                          className={cn(
+                            "rounded-xl border p-4 space-y-3 transition-all",
+                            !group.isActive
+                              ? "bg-gray-50/70 dark:bg-gray-800/30 border-gray-200 dark:border-gray-800 opacity-70"
+                              : isSelected
+                              ? "bg-blue-50/40 dark:bg-blue-950/20 border-[#1D4ED8] ring-1 ring-[#1D4ED8]/30 cursor-pointer"
+                              : "bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 hover:border-blue-300 cursor-pointer"
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-sm font-bold text-gray-900 dark:text-white truncate">
+                                  {group.groupName}
+                                </p>
+                                <span
+                                  className={cn(
+                                    "text-[10px] font-bold px-2 py-0.5 rounded-full",
+                                    group.isActive
+                                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+                                      : "bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
+                                  )}
+                                >
+                                  {group.isActive ? "บอทอยู่ในกลุ่ม" : "ออกจากกลุ่มแล้ว"}
+                                </span>
+                                {isSelected && group.isActive && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-[#1D4ED8] dark:bg-blue-900/50 dark:text-blue-300">
+                                    กำลังดูตัวอย่าง
+                                  </span>
+                                )}
+                                {isSavingThis && <Loader2 className="w-3 h-3 animate-spin text-gray-400" />}
+                              </div>
+                              <p className="text-[11px] font-mono text-gray-400 mt-0.5">
+                                ID: {group.groupId.slice(0, 10)}...{group.groupId.slice(-6)}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                              {!group.isActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteInactiveGroup(group.groupId, group.groupName)}
+                                  className="p-1.5 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                                  title="ลบรายการกลุ่มที่ออกแล้ว"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={!group.isActive}
+                                onClick={() => patchGroup(group.groupId, { isEnabled: !group.isEnabled })}
+                                className={cn(
+                                  "px-3 py-1 rounded-full text-xs font-bold transition-all disabled:opacity-40",
+                                  group.isEnabled && group.isActive
+                                    ? "bg-emerald-500 text-white"
+                                    : "bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
+                                )}
+                              >
+                                {group.isEnabled && group.isActive ? "เปิดรับสรุป" : "ปิดรับสรุป"}
+                              </button>
+                            </div>
+                          </div>
+
+                          {group.isActive && (
+                            <div onClick={(e) => e.stopPropagation()}>
+                              <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
+                                ประเภทงานที่จะส่งเข้ากลุ่มนี้:
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => patchGroup(group.groupId, { workTypesFilter: [] })}
+                                  className={cn(
+                                    "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all",
+                                    isAllWorkTypes
+                                      ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                                      : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
+                                  )}
+                                >
+                                  ทุกประเภทงาน
+                                </button>
+                                {WORK_TYPE_OPTIONS.map((wt) => {
+                                  const active = group.workTypesFilter?.includes(wt);
+                                  return (
+                                    <button
+                                      key={wt}
+                                      type="button"
+                                      onClick={() => toggleGroupWorkType(group, wt)}
+                                      className={cn(
+                                        "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all",
+                                        active
+                                          ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                                          : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
+                                      )}
+                                    >
+                                      {wt}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Morning Card */}
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-amber-200/70 dark:border-amber-900/50 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 flex items-center justify-center">
+                      <Sun className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">รอบเช้า (แจ้งเตือนงานค้าง)</h3>
+                      <p className="text-xs text-gray-400">กำหนดเวลาและกลุ่มสถานะที่จะส่งช่วงเช้า</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSettings((s) => ({ ...s, morningEnabled: !s.morningEnabled }))}
                     className={cn(
                       "px-3 py-1 rounded-full text-xs font-bold transition-all",
-                      settings.showActionButton
+                      settings.morningEnabled
+                        ? "bg-amber-500 text-white"
+                        : "bg-gray-200 dark:bg-gray-700 text-gray-500"
+                    )}
+                  >
+                    {settings.morningEnabled ? "เปิด" : "ปิด"}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                      <Clock className="w-3 h-3 inline mr-1" /> เวลาส่งรอบเช้า
+                    </label>
+                    <select
+                      value={settings.morningTime}
+                      onChange={(e) => setSettings((s) => ({ ...s, morningTime: e.target.value }))}
+                      className="input-field"
+                    >
+                      {MORNING_TIMES.map((t) => (
+                        <option key={t} value={t}>{t} น.</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                      จำนวนรายการสูงสุดในข้อความ
+                    </label>
+                    <select
+                      value={settings.morningMaxItems}
+                      onChange={(e) => setSettings((s) => ({ ...s, morningMaxItems: Number(e.target.value) }))}
+                      className="input-field"
+                    >
+                      {[5, 10, 15, 20].map((n) => (
+                        <option key={n} value={n}>{n} รายการ</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    หัวข้อข้อความรอบเช้า
+                  </label>
+                  <input
+                    value={settings.morningTitle}
+                    onChange={(e) => setSettings((s) => ({ ...s, morningTitle: e.target.value }))}
+                    placeholder="แจ้งเตือนใบงาน FM ประจำเช้า"
+                    className="input-field"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
+                    กลุ่มสถานะที่ต้องการแจ้งเตือนรอบเช้า
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {FM_STATUS_OPTIONS.map((st) => {
+                      const active = settings.morningStatuses.includes(st.value);
+                      return (
+                        <button
+                          key={st.value}
+                          type="button"
+                          onClick={() => toggleStatus("morningStatuses", st.value)}
+                          className={cn(
+                            "px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all",
+                            active
+                              ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                              : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
+                          )}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Evening Card */}
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-blue-200/70 dark:border-blue-900/50 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-[#1D4ED8] dark:text-blue-300 flex items-center justify-center">
+                      <Moon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">รอบเย็น (สรุปประจำวัน)</h3>
+                      <p className="text-xs text-gray-400">สรุปงานเข้าใหม่ เสร็จสิ้นวันนี้ และยอดคงค้าง</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSettings((s) => ({ ...s, eveningEnabled: !s.eveningEnabled }))}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-bold transition-all",
+                      settings.eveningEnabled
                         ? "bg-[#1D4ED8] text-white"
                         : "bg-gray-200 dark:bg-gray-700 text-gray-500"
                     )}
                   >
-                    {settings.showActionButton ? "แสดงปุ่ม" : "ซ่อนปุ่ม"}
+                    {settings.eveningEnabled ? "เปิด" : "ปิด"}
                   </button>
                 </div>
 
-                {settings.showActionButton && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                        ข้อความบนปุ่ม
-                      </label>
-                      <input
-                        value={settings.buttonLabel}
-                        onChange={(e) => setSettings((s) => ({ ...s, buttonLabel: e.target.value }))}
-                        placeholder="ดูรายละเอียดใบงาน FM"
-                        className="input-field"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                        ลิงก์เว็บ Stoxy (ต้องขึ้นต้นด้วย https://)
-                      </label>
-                      <input
-                        value={settings.appBaseUrl}
-                        onChange={(e) => setSettings((s) => ({ ...s, appBaseUrl: e.target.value }))}
-                        placeholder="https://stoxy-xxxx.vercel.app"
-                        className="input-field font-mono text-xs"
-                      />
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                      <Clock className="w-3 h-3 inline mr-1" /> เวลาส่งรอบเย็น
+                    </label>
+                    <select
+                      value={settings.eveningTime}
+                      onChange={(e) => setSettings((s) => ({ ...s, eveningTime: e.target.value }))}
+                      className="input-field"
+                    >
+                      {EVENING_TIMES.map((t) => (
+                        <option key={t} value={t}>{t} น.</option>
+                      ))}
+                    </select>
                   </div>
-                )}
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                      หัวข้อข้อความรอบเย็น
+                    </label>
+                    <input
+                      value={settings.eveningTitle}
+                      onChange={(e) => setSettings((s) => ({ ...s, eveningTitle: e.target.value }))}
+                      placeholder="สรุปใบงาน FM ประจำวัน"
+                      className="input-field"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
+                    กลุ่มสถานะยอดคงค้างที่แสดงในรอบเย็น
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {FM_STATUS_OPTIONS.map((st) => {
+                      const active = settings.eveningStatuses.includes(st.value);
+                      return (
+                        <button
+                          key={st.value}
+                          type="button"
+                          onClick={() => toggleStatus("eveningStatuses", st.value)}
+                          className={cn(
+                            "px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all",
+                            active
+                              ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                              : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
+                          )}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                  หมายเหตุเพิ่มเติมด้านท้ายข้อความ (ถ้ามี)
-                </label>
-                <input
-                  value={settings.customFooterNote}
-                  onChange={(e) => setSettings((s) => ({ ...s, customFooterNote: e.target.value }))}
-                  placeholder="เช่น กรุณาอัปเดตสถานะใบงานหลังดำเนินการเสร็จสิ้น"
-                  className="input-field"
-                />
+              {/* Content & Action Button */}
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-5 space-y-4">
+                <h3 className="text-sm font-bold text-gray-900 dark:text-white">เนื้อหา & ปุ่มกดดูรายละเอียด</h3>
+
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold text-gray-800 dark:text-gray-200">แสดงสรุปแยกตามประเภทงาน</p>
+                    <p className="text-[11px] text-gray-400">แยกยอดตามประเภทงานในกล่องสรุปของ Bubble</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSettings((s) => ({ ...s, includeWorkTypeBreakdown: !s.includeWorkTypeBreakdown }))}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-bold transition-all",
+                      settings.includeWorkTypeBreakdown
+                        ? "bg-emerald-500 text-white"
+                        : "bg-gray-200 dark:bg-gray-700 text-gray-500"
+                    )}
+                  >
+                    {settings.includeWorkTypeBreakdown ? "แสดง" : "ซ่อน"}
+                  </button>
+                </div>
+
+                <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1">
+                        <ExternalLink className="w-3.5 h-3.5 text-[#1D4ED8]" /> ปุ่มกดเข้าดูรายละเอียดใบงาน FM
+                      </p>
+                      <p className="text-[11px] text-gray-400">ปุ่มด้านท้าย Bubble สำหรับกดเปิดหน้าใบงาน FM บน Stoxy</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSettings((s) => ({ ...s, showActionButton: !s.showActionButton }))}
+                      className={cn(
+                        "px-3 py-1 rounded-full text-xs font-bold transition-all",
+                        settings.showActionButton
+                          ? "bg-[#1D4ED8] text-white"
+                          : "bg-gray-200 dark:bg-gray-700 text-gray-500"
+                      )}
+                    >
+                      {settings.showActionButton ? "แสดงปุ่ม" : "ซ่อนปุ่ม"}
+                    </button>
+                  </div>
+
+                  {settings.showActionButton && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                          ข้อความบนปุ่ม
+                        </label>
+                        <input
+                          value={settings.buttonLabel}
+                          onChange={(e) => setSettings((s) => ({ ...s, buttonLabel: e.target.value }))}
+                          placeholder="ดูรายละเอียดใบงาน FM"
+                          className="input-field"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                          ลิงก์เว็บ Stoxy (ต้องขึ้นต้นด้วย https://)
+                        </label>
+                        <input
+                          value={settings.appBaseUrl}
+                          onChange={(e) => setSettings((s) => ({ ...s, appBaseUrl: e.target.value }))}
+                          placeholder="https://stoxy-xxxx.vercel.app"
+                          className="input-field font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    หมายเหตุเพิ่มเติมด้านท้ายข้อความ (ถ้ามี)
+                  </label>
+                  <input
+                    value={settings.customFooterNote}
+                    onChange={(e) => setSettings((s) => ({ ...s, customFooterNote: e.target.value }))}
+                    placeholder="เช่น กรุณาอัปเดตสถานะใบงานหลังดำเนินการเสร็จสิ้น"
+                    className="input-field"
+                  />
+                </div>
               </div>
             </div>
-            </div>
 
-            {/* Right: Live LINE Bubble Preview */}
+            {/* Right: Live LINE Bubble Preview & Per-Group Test */}
             <div className="lg:col-span-5 lg:sticky lg:top-6 space-y-3">
-              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-4 space-y-3 shadow-xs">
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-4 space-y-3.5 shadow-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                    <Eye className="w-4 h-4 text-[#1D4ED8]" /> ตัวอย่างข้อความใน LINE
+                    <Eye className="w-4 h-4 text-[#1D4ED8]" /> ตัวอย่างข้อความ & ทดสอบส่ง
                   </span>
                   <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 p-0.5 rounded-xl">
                     <button
@@ -614,24 +840,73 @@ export default function LineSummarySettingsPage() {
                   </div>
                 </div>
 
+                {/* Target Group Selector for Preview & Test */}
+                <div className="space-y-2 bg-gray-50 dark:bg-gray-800/60 p-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                  <label className="block text-[11px] font-bold text-gray-600 dark:text-gray-300">
+                    เลือกกลุ่มเป้าหมายสำหรับดูตัวอย่าง / ทดสอบส่ง:
+                  </label>
+                  <select
+                    value={selectedGroupId}
+                    onChange={(e) => setSelectedGroupId(e.target.value)}
+                    disabled={activeGroups.length === 0}
+                    className="input-field text-xs"
+                  >
+                    {activeGroups.length === 0 ? (
+                      <option value="">— ยังไม่มีกลุ่มที่บอทอยู่ —</option>
+                    ) : (
+                      activeGroups.map((g) => (
+                        <option key={g.groupId} value={g.groupId}>
+                          {g.groupName} ({g.workTypesFilter?.length ? g.workTypesFilter.join(", ") : "ทุกประเภทงาน"})
+                        </option>
+                      ))
+                    )}
+                  </select>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleTestSend("morning")}
+                      disabled={testingMode !== null || !selectedGroup}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl transition-colors disabled:opacity-40"
+                    >
+                      {testingMode === "morning" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      ส่งทดสอบเช้า
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleTestSend("evening")}
+                      disabled={testingMode !== null || !selectedGroup}
+                      className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-[#1D4ED8] dark:text-blue-300 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 rounded-xl transition-colors disabled:opacity-40"
+                    >
+                      {testingMode === "evening" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      ส่งทดสอบเย็น
+                    </button>
+                  </div>
+                </div>
+
                 {/* LINE Chat Canvas */}
                 <div className="rounded-2xl bg-[#8CABD9] dark:bg-slate-800 p-3.5 space-y-2">
                   {/* Bot Sender Row */}
-                  <div className="flex items-center gap-2">
-                    <img
-                      src="/icons/icon-192.png"
-                      alt="Stoxy"
-                      className="w-7 h-7 rounded-full border border-white/60 bg-white object-cover shrink-0"
-                    />
-                    <span className="text-xs font-semibold text-white drop-shadow-xs">
-                      Stoxy · {previewMode === "morning" ? settings.morningTime : settings.eveningTime} น.
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img
+                        src="/icons/icon-192.png"
+                        alt="Stoxy"
+                        className="w-7 h-7 rounded-full border border-white/60 bg-white object-cover shrink-0"
+                      />
+                      <span className="text-xs font-semibold text-white drop-shadow-xs truncate">
+                        Stoxy &rarr; {selectedGroup?.groupName || "กลุ่มตัวอย่าง"}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-white/90 shrink-0">
+                      {previewMode === "morning" ? settings.morningTime : settings.eveningTime} น.
                     </span>
                   </div>
 
                   {/* Flex Bubble */}
                   <div className="rounded-2xl overflow-hidden shadow-md bg-white text-gray-900 border border-blue-900/10">
                     {/* Header */}
-                    <div className="bg-[#1D4ED8] px-4 py-3.5 space-y-1.5">
+                    <div className="bg-[#1D4ED8] px-4 py-3.5 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-block bg-[#FBBF24] text-[#0F172A] text-[10px] font-extrabold px-2 py-0.5 rounded">
                           {previewMode === "morning" ? "☀️ STOXY MORNING" : "🌆 STOXY EVENING"}
@@ -640,9 +915,10 @@ export default function LineSummarySettingsPage() {
                           {new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" })}
                         </span>
                       </div>
-                      <p className="text-sm font-bold text-white leading-snug">
+                      <p className="text-sm font-bold text-white leading-snug pt-0.5">
                         {(previewMode === "morning" ? settings.morningTitle : settings.eveningTitle) || "สรุปใบงาน FM"}
                       </p>
+                      <p className="text-[11px] text-blue-200">{previewData.filterSubtitle}</p>
                     </div>
 
                     {/* Body */}

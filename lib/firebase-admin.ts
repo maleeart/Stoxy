@@ -1,9 +1,10 @@
 import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firestore";
 
 let adminApp: App | null = null;
 
-function getAdminApp(): App {
+export function getAdminApp(): App {
   if (adminApp) return adminApp;
   const existing = getApps();
   if (existing.length > 0) {
@@ -42,4 +43,74 @@ function getAdminApp(): App {
 
 export function getAdminDb(): Firestore {
   return getFirestore(getAdminApp());
+}
+
+/** Verify Firebase ID token from Authorization header and ensure user is admin or manager */
+export async function verifyAdminRequest(req: Request): Promise<{ uid: string; role: string } | null> {
+  try {
+    const authHeader = req.headers.get("authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (!token) return null;
+
+    const decoded = await getAuth(getAdminApp()).verifyIdToken(token);
+    const db = getAdminDb();
+    const userSnap = await db.collection("users").doc(decoded.uid).get();
+    const role = userSnap.data()?.role;
+    if (role !== "admin" && role !== "manager") return null;
+
+    return { uid: decoded.uid, role };
+  } catch {
+    return null;
+  }
+}
+
+/** Fetch group name from LINE Group Summary API */
+export async function fetchLineGroupName(groupId: string): Promise<string> {
+  const fallback = `กลุ่ม LINE (${groupId.slice(0, 8)})`;
+  const token = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+  if (!token || !groupId) return fallback;
+
+  try {
+    const res = await fetch(`https://api.line.me/v2/bot/group/${encodeURIComponent(groupId)}/summary`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return fallback;
+    const data = await res.json();
+    return (data?.groupName || "").trim() || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** One-time auto-migration: if line_groups is empty and legacy LINE_GROUP_ID exists, seed it */
+export async function ensureLegacyLineGroupsSeeded(db: Firestore): Promise<void> {
+  const existingSnap = await db.collection("line_groups").limit(1).get();
+  if (!existingSnap.empty) return;
+
+  const legacyIds = (process.env.LINE_GROUP_ID ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (legacyIds.length === 0) return;
+
+  const settingsSnap = await db.collection("settings").doc("line_summary").get();
+  const sData = settingsSnap.exists ? (settingsSnap.data() as any) : {};
+  const legacyWorkTypes = Array.isArray(sData?.workTypesFilter) ? sData.workTypesFilter : [];
+
+  await Promise.all(
+    legacyIds.map(async (groupId) => {
+      const groupName = await fetchLineGroupName(groupId);
+      await db.collection("line_groups").doc(groupId).set({
+        groupId,
+        groupName,
+        isActive: true,
+        isEnabled: true,
+        workTypesFilter: legacyWorkTypes,
+        ...(sData?.lastMorningSentDate ? { lastMorningSentDate: sData.lastMorningSentDate } : {}),
+        ...(sData?.lastEveningSentDate ? { lastEveningSentDate: sData.lastEveningSentDate } : {}),
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    })
+  );
 }
