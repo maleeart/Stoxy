@@ -1,5 +1,4 @@
 import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firestore";
 
 let adminApp: App | null = null;
@@ -45,20 +44,33 @@ export function getAdminDb(): Firestore {
   return getFirestore(getAdminApp());
 }
 
-/** Verify Firebase ID token from Authorization header and ensure user is admin or manager */
+/** Verify Firebase ID token via Firebase Auth REST API and ensure user is admin or manager */
 export async function verifyAdminRequest(req: Request): Promise<{ uid: string; role: string } | null> {
   try {
     const authHeader = req.headers.get("authorization") || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    if (!token) return null;
+    const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+    if (!token || !apiKey) return null;
 
-    const decoded = await getAuth(getAdminApp()).verifyIdToken(token);
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: token }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const uid = data?.users?.[0]?.localId;
+    if (!uid) return null;
+
     const db = getAdminDb();
-    const userSnap = await db.collection("users").doc(decoded.uid).get();
+    const userSnap = await db.collection("users").doc(uid).get();
     const role = userSnap.data()?.role;
     if (role !== "admin" && role !== "manager") return null;
 
-    return { uid: decoded.uid, role };
+    return { uid, role };
   } catch {
     return null;
   }
