@@ -31,6 +31,8 @@ export interface LineSummarySettings {
   customFooterNote: string;
   activeDays?: number[];
   holidayDates?: string[];
+  skipThaiHolidays?: boolean;
+  bypassDates?: string[];
 }
 
 export const WEEKDAY_OPTIONS: Array<{ value: number; short: string; label: string }> = [
@@ -61,6 +63,8 @@ export const DEFAULT_LINE_SUMMARY_SETTINGS: LineSummarySettings = {
   customFooterNote: "",
   activeDays: [0, 1, 2, 3, 4, 5, 6],
   holidayDates: [],
+  skipThaiHolidays: true,
+  bypassDates: [],
 };
 
 export const FM_STATUS_OPTIONS: Array<{

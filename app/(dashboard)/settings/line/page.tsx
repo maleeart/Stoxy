@@ -60,6 +60,7 @@ export default function LineSummarySettingsPage() {
   const [testingMode, setTestingMode] = useState<"morning" | "evening" | null>(null);
   const [previewMode, setPreviewMode] = useState<"morning" | "evening">("morning");
   const [newHolidayDate, setNewHolidayDate] = useState<string>("");
+  const [upcomingHolidays, setUpcomingHolidays] = useState<Array<{ date: string; name: string }>>([]);
 
   const { data: fmWorkOrders = [] } = useQuery({
     queryKey: ["fm_workorders", "line_preview"],
@@ -143,6 +144,15 @@ export default function LineSummarySettingsPage() {
         }
       }),
       loadGroups(false),
+      getAuthHeaders()
+        .then((headers) => fetch("/api/settings/thai-holidays", { headers }))
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.ok && Array.isArray(d.holidays)) {
+            setUpcomingHolidays(d.holidays);
+          }
+        })
+        .catch(() => {}),
     ]).finally(() => setLoading(false));
   }, [firebaseUser, isAdmin, loadGroups]);
 
@@ -696,10 +706,87 @@ export default function LineSummarySettingsPage() {
                   })}
                 </div>
 
-                {/* Special Holidays */}
+                {/* Auto Thai Public Holidays + Upcoming Preview with 1-click Bypass */}
+                <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-gray-800 dark:text-gray-100">
+                        งดส่งวันหยุดนักขัตฤกษ์ไทยอัตโนมัติ
+                      </p>
+                      <p className="text-[11px] text-gray-400">
+                        อ้างอิงปฏิทินวันหยุดประเทศไทย (Google Calendar) ไม่แสดงรกทั้งปี
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings((s) => ({
+                          ...s,
+                          skipThaiHolidays: !(s.skipThaiHolidays ?? true),
+                        }))
+                      }
+                      className={cn(
+                        "px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0",
+                        (settings.skipThaiHolidays ?? true)
+                          ? "bg-emerald-600 text-white"
+                          : "bg-gray-200 dark:bg-gray-700 text-gray-500"
+                      )}
+                    >
+                      {(settings.skipThaiHolidays ?? true) ? "เปิด" : "ปิด"}
+                    </button>
+                  </div>
+
+                  {(settings.skipThaiHolidays ?? true) && upcomingHolidays.length > 0 && (
+                    <div className="rounded-xl bg-slate-50 dark:bg-gray-800/60 border border-slate-200/80 dark:border-gray-700 p-2.5 space-y-1.5">
+                      <p className="text-[11px] font-semibold text-slate-500 dark:text-gray-400">
+                        วันหยุดนักขัตฤกษ์ถัดไป ({upcomingHolidays.length} วันใกล้สุด)
+                      </p>
+                      {upcomingHolidays.map((h) => {
+                        const d = new Date(`${h.date}T00:00:00`);
+                        const label = isNaN(d.getTime())
+                          ? h.date
+                          : d.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
+                        const isBypassed = (settings.bypassDates ?? []).includes(h.date);
+                        return (
+                          <div
+                            key={h.date}
+                            className="flex items-center justify-between gap-2 text-xs bg-white dark:bg-gray-900 rounded-lg px-2.5 py-1.5 border border-slate-200/70 dark:border-gray-700"
+                          >
+                            <div className="min-w-0 truncate">
+                              <span className="font-bold text-slate-800 dark:text-gray-100">{label}</span>
+                              <span className="text-slate-500 dark:text-gray-400 ml-1.5">{h.name}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSettings((s) => {
+                                  const prev = s.bypassDates ?? [];
+                                  const next = prev.includes(h.date)
+                                    ? prev.filter((x) => x !== h.date)
+                                    : [...prev, h.date].sort();
+                                  return { ...s, bypassDates: next };
+                                })
+                              }
+                              className={cn(
+                                "shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-all",
+                                isBypassed
+                                  ? "bg-blue-600 text-white border-blue-600"
+                                  : "bg-slate-100 dark:bg-gray-800 text-slate-600 dark:text-gray-300 border-slate-200 dark:border-gray-700 hover:bg-blue-50"
+                              )}
+                            >
+                              {isBypassed ? "✓ Bypass (ส่งปกติ)" : "ส่งตามปกติ"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Special Holidays & Manual Bypass Dates */}
                 <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2.5">
                   <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300">
-                    วันหยุดพิเศษ (งดส่งแจ้งเตือนอัตโนมัติในวันที่เลือก)
+                    กำหนดวันหยุดพิเศษ / วันทำงานชดเชย (Bypass) เอง
                   </label>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
@@ -715,40 +802,72 @@ export default function LineSummarySettingsPage() {
                         if (!newHolidayDate) return;
                         setSettings((s) => {
                           const prev = s.holidayDates ?? [];
-                          if (prev.includes(newHolidayDate)) return s;
                           return {
                             ...s,
-                            holidayDates: [...prev, newHolidayDate].sort(),
+                            holidayDates: prev.includes(newHolidayDate)
+                              ? prev
+                              : [...prev, newHolidayDate].sort(),
+                            bypassDates: (s.bypassDates ?? []).filter((x) => x !== newHolidayDate),
                           };
                         });
                         setNewHolidayDate("");
                       }}
-                      className="px-3.5 py-2 text-xs font-bold bg-gray-900 dark:bg-gray-700 hover:bg-gray-800 text-white rounded-xl transition-colors disabled:opacity-40 shrink-0"
+                      className="px-3 py-2 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition-colors disabled:opacity-40 shrink-0"
                     >
-                      + เพิ่มวันหยุด
+                      + งดส่งวันนี้
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!newHolidayDate}
+                      onClick={() => {
+                        if (!newHolidayDate) return;
+                        setSettings((s) => {
+                          const prev = s.bypassDates ?? [];
+                          return {
+                            ...s,
+                            bypassDates: prev.includes(newHolidayDate)
+                              ? prev
+                              : [...prev, newHolidayDate].sort(),
+                            holidayDates: (s.holidayDates ?? []).filter((x) => x !== newHolidayDate),
+                          };
+                        });
+                        setNewHolidayDate("");
+                      }}
+                      className="px-3 py-2 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors disabled:opacity-40 shrink-0"
+                    >
+                      + ส่งวันนี้ (Bypass)
                     </button>
                   </div>
 
-                  {(settings.holidayDates?.length ?? 0) > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {(settings.holidayDates ?? []).map((dateStr) => {
-                        const d = new Date(`${dateStr}T00:00:00`);
-                        const label = isNaN(d.getTime())
-                          ? dateStr
-                          : d.toLocaleDateString("th-TH", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            });
-                        return (
+                  {(() => {
+                    const todayIso = new Intl.DateTimeFormat("en-CA", {
+                      timeZone: "Asia/Bangkok",
+                      year: "numeric",
+                      month: "2-digit",
+                      day: "2-digit",
+                    }).format(new Date());
+                    const activeHolidays = (settings.holidayDates ?? []).filter((d) => d >= todayIso);
+                    const activeBypass = (settings.bypassDates ?? []).filter((d) => d >= todayIso);
+                    if (activeHolidays.length === 0 && activeBypass.length === 0) return null;
+
+                    const formatShortThai = (dateStr: string) => {
+                      const d = new Date(`${dateStr}T00:00:00`);
+                      return isNaN(d.getTime())
+                        ? dateStr
+                        : d.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
+                    };
+
+                    return (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {activeHolidays.map((dateStr) => (
                           <span
-                            key={dateStr}
+                            key={`h-${dateStr}`}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-semibold"
                           >
-                            {label}
+                            งดส่ง: {formatShortThai(dateStr)}
                             <button
                               type="button"
-                              aria-label={`ลบวันหยุด ${label}`}
+                              aria-label={`ลบวันหยุด ${dateStr}`}
                               onClick={() =>
                                 setSettings((s) => ({
                                   ...s,
@@ -760,10 +879,31 @@ export default function LineSummarySettingsPage() {
                               <X className="w-3 h-3" />
                             </button>
                           </span>
-                        );
-                      })}
-                    </div>
-                  )}
+                        ))}
+                        {activeBypass.map((dateStr) => (
+                          <span
+                            key={`b-${dateStr}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-semibold"
+                          >
+                            Bypass: {formatShortThai(dateStr)}
+                            <button
+                              type="button"
+                              aria-label={`ลบวัน Bypass ${dateStr}`}
+                              onClick={() =>
+                                setSettings((s) => ({
+                                  ...s,
+                                  bypassDates: (s.bypassDates ?? []).filter((x) => x !== dateStr),
+                                }))
+                              }
+                              className="hover:text-blue-900 dark:hover:text-blue-100"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

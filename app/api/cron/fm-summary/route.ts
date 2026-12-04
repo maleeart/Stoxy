@@ -9,6 +9,7 @@ import {
   type LineSummarySettings,
 } from "@/lib/line-summary-settings";
 import { teamToWorkType, type FMWorkOrderStatus } from "@/types";
+import { getThaiPublicHolidays } from "@/lib/thai-holidays";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -640,24 +641,42 @@ async function handleSummary(req: Request) {
     if (!settings.enabled) {
       return NextResponse.json({ ok: true, skipped: true, reason: "Auto summary disabled" });
     }
-    const activeDays = Array.isArray(settings.activeDays)
-      ? settings.activeDays
-      : [0, 1, 2, 3, 4, 5, 6];
-    const bangkokDow = getBangkokDayOfWeek(now);
-    if (!activeDays.includes(bangkokDow)) {
-      return NextResponse.json({
-        ok: true,
-        skipped: true,
-        reason: `Skipped day of week (${bangkokDow})`,
-      });
-    }
-    const holidayDates = Array.isArray(settings.holidayDates) ? settings.holidayDates : [];
-    if (holidayDates.includes(todayKey)) {
-      return NextResponse.json({
-        ok: true,
-        skipped: true,
-        reason: `Skipped holiday (${todayKey})`,
-      });
+    const bypassDates = Array.isArray(settings.bypassDates) ? settings.bypassDates : [];
+    const isBypassed = bypassDates.includes(todayKey);
+
+    if (!isBypassed) {
+      const holidayDates = Array.isArray(settings.holidayDates) ? settings.holidayDates : [];
+      if (holidayDates.includes(todayKey)) {
+        return NextResponse.json({
+          ok: true,
+          skipped: true,
+          reason: `Skipped holiday (${todayKey})`,
+        });
+      }
+
+      if (settings.skipThaiHolidays ?? true) {
+        const thaiHolidays = await getThaiPublicHolidays();
+        const matchHoliday = thaiHolidays.find((h) => h.date === todayKey);
+        if (matchHoliday) {
+          return NextResponse.json({
+            ok: true,
+            skipped: true,
+            reason: `Skipped Thai public holiday: ${matchHoliday.name} (${todayKey})`,
+          });
+        }
+      }
+
+      const activeDays = Array.isArray(settings.activeDays)
+        ? settings.activeDays
+        : [0, 1, 2, 3, 4, 5, 6];
+      const bangkokDow = getBangkokDayOfWeek(now);
+      if (!activeDays.includes(bangkokDow)) {
+        return NextResponse.json({
+          ok: true,
+          skipped: true,
+          reason: `Skipped day of week (${bangkokDow})`,
+        });
+      }
     }
     const morningTarget = parseHHmmToMinutes(settings.morningTime) ?? 8 * 60 + 30;
     const eveningTarget = parseHHmmToMinutes(settings.eveningTime) ?? 17 * 60;
