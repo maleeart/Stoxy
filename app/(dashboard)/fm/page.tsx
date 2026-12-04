@@ -8,7 +8,6 @@ import {
   getFMWorkOrders,
   createFMWorkOrder,
   clearFMWorkOrdersPerformer,
-  backfillCompletedFMWorkOrdersPerformer,
 } from "@/services/fm.service";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -61,7 +60,7 @@ const statusConfig: Record<FMWorkOrderStatus, { label: string; badge: string; bo
 };
 
 export default function FMWorkOrdersPage() {
-  const { stoxyUser } = useAuth();
+  const { stoxyUser, firebaseUser } = useAuth();
   const isAdmin = stoxyUser?.role === "admin" || stoxyUser?.role === "manager";
   const qc = useQueryClient();
 
@@ -491,11 +490,11 @@ export default function FMWorkOrdersPage() {
           w.status === "completed" &&
           !w.assignedTechnicianName?.trim() &&
           Boolean(
-            (w as any).completedByName ||
-              w.submittedByName ||
-              w.waitingPartsByName ||
-              w.approvedByName ||
-              w.assignorName
+            String((w as any).completedByName || "").trim() ||
+              String(w.submittedByName || "").trim() ||
+              String(w.waitingPartsByName || "").trim() ||
+              String(w.approvedByName || "").trim() ||
+              String(w.assignorName || "").trim()
           )
       ).length
     : 0;
@@ -781,11 +780,19 @@ export default function FMWorkOrdersPage() {
                 onClick={async () => {
                   setBackfillingPerformer(true);
                   try {
-                    const updated = await backfillCompletedFMWorkOrdersPerformer();
+                    const token = await firebaseUser?.getIdToken();
+                    const res = await fetch("/api/fm/backfill-performer", {
+                      method: "POST",
+                      headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.ok) {
+                      throw new Error(data.error || "อัปเดตข้อมูลย้อนหลังไม่สำเร็จ");
+                    }
                     await qc.invalidateQueries({ queryKey: ["fm_workorders"] });
-                    toast.success(`อัปเดตชื่อผู้ดำเนินการย้อนหลัง ${updated} ใบงานเรียบร้อยแล้ว`);
-                  } catch {
-                    toast.error("อัปเดตข้อมูลย้อนหลังไม่สำเร็จ");
+                    toast.success(`อัปเดตชื่อผู้ดำเนินการย้อนหลัง ${data.updated} ใบงานเรียบร้อยแล้ว`);
+                  } catch (err: any) {
+                    toast.error(err?.message || "อัปเดตข้อมูลย้อนหลังไม่สำเร็จ");
                   } finally {
                     setBackfillingPerformer(false);
                   }

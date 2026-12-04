@@ -665,60 +665,6 @@ export async function clearFMWorkOrdersPerformer(onlyUncompleted: boolean = true
   return count;
 }
 
-export async function backfillCompletedFMWorkOrdersPerformer(): Promise<number> {
-  const snap = await getDocs(collection(db, COL));
-  const batch = writeBatch(db);
-  const now = Timestamp.now();
-  let count = 0;
-
-  for (const docSnap of snap.docs) {
-    const data = docSnap.data() as FMWorkOrder & {
-      completedBy?: string;
-      completedByName?: string;
-      completedAt?: Timestamp;
-    };
-    if (data.status !== "completed" || data.assignedTechnicianName?.trim()) {
-      continue;
-    }
-
-    const fallbackName =
-      data.completedByName?.trim() ||
-      data.submittedByName?.trim() ||
-      data.waitingPartsByName?.trim() ||
-      data.approvedByName?.trim() ||
-      data.assignorName?.trim();
-
-    if (!fallbackName) continue;
-
-    const fallbackId =
-      data.completedBy ||
-      data.submittedBy ||
-      data.waitingPartsBy ||
-      data.approvedBy;
-
-    const fallbackDate =
-      data.completedAt ||
-      data.submittedAt ||
-      data.waitingPartsAt ||
-      data.approvedAt ||
-      data.createdAt ||
-      now;
-
-    batch.update(doc(db, COL, docSnap.id), {
-      assignedTechnicianName: fallbackName,
-      ...(fallbackId ? { assignedTechnicianId: fallbackId } : {}),
-      assignedDate: fallbackDate,
-      updatedAt: now,
-    });
-    count++;
-  }
-
-  if (count > 0) {
-    await batch.commit();
-  }
-  return count;
-}
-
 export async function clearSingleFMWorkOrderPerformer(id: string): Promise<void> {
   const ref = doc(db, COL, id);
   await updateDoc(ref, {
