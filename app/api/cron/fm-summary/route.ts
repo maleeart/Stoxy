@@ -45,6 +45,23 @@ function getBangkokMinutes(date: Date): number {
   return h * 60 + m;
 }
 
+function getBangkokDayOfWeek(date: Date): number {
+  const short = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Bangkok",
+    weekday: "short",
+  }).format(date);
+  const map: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  return map[short] ?? date.getDay();
+}
+
 function parseHHmmToMinutes(hhmm: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec((hhmm || "").trim());
   if (!match) return null;
@@ -622,6 +639,25 @@ async function handleSummary(req: Request) {
   } else if (modeParam === "auto") {
     if (!settings.enabled) {
       return NextResponse.json({ ok: true, skipped: true, reason: "Auto summary disabled" });
+    }
+    const activeDays = Array.isArray(settings.activeDays)
+      ? settings.activeDays
+      : [0, 1, 2, 3, 4, 5, 6];
+    const bangkokDow = getBangkokDayOfWeek(now);
+    if (!activeDays.includes(bangkokDow)) {
+      return NextResponse.json({
+        ok: true,
+        skipped: true,
+        reason: `Skipped day of week (${bangkokDow})`,
+      });
+    }
+    const holidayDates = Array.isArray(settings.holidayDates) ? settings.holidayDates : [];
+    if (holidayDates.includes(todayKey)) {
+      return NextResponse.json({
+        ok: true,
+        skipped: true,
+        reason: `Skipped holiday (${todayKey})`,
+      });
     }
     const morningTarget = parseHHmmToMinutes(settings.morningTime) ?? 8 * 60 + 30;
     const eveningTarget = parseHHmmToMinutes(settings.eveningTime) ?? 17 * 60;

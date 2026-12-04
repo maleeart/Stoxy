@@ -11,6 +11,7 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   ArrowLeft,
   Bell,
+  Calendar,
   Clock,
   ExternalLink,
   Eye,
@@ -22,6 +23,7 @@ import {
   Sun,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatDate, toDate } from "@/lib/utils";
@@ -29,6 +31,7 @@ import { WORK_TYPE_OPTIONS, teamToWorkType, type FMWorkOrderStatus } from "@/typ
 import {
   DEFAULT_LINE_SUMMARY_SETTINGS,
   FM_STATUS_OPTIONS,
+  WEEKDAY_OPTIONS,
   getFMStatusActionTimestamp,
   type LineGroupConfig,
   type LineSummarySettings,
@@ -56,6 +59,7 @@ export default function LineSummarySettingsPage() {
   const [saving, setSaving] = useState(false);
   const [testingMode, setTestingMode] = useState<"morning" | "evening" | null>(null);
   const [previewMode, setPreviewMode] = useState<"morning" | "evening">("morning");
+  const [newHolidayDate, setNewHolidayDate] = useState<string>("");
 
   const { data: fmWorkOrders = [] } = useQuery({
     queryKey: ["fm_workorders", "line_preview"],
@@ -623,6 +627,143 @@ export default function LineSummarySettingsPage() {
                   >
                     {addingManualGroup ? "กำลังเพิ่ม..." : "+ เพิ่มกลุ่ม"}
                   </button>
+                </div>
+              </div>
+
+              {/* Schedule Days & Special Holidays Card */}
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+                      <Calendar className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                        วันส่งแจ้งเตือน & วันหยุดพิเศษ
+                      </h3>
+                      <p className="text-xs text-gray-400">
+                        เลือกวันประจำสัปดาห์ที่ต้องการส่ง และกำหนดวันที่ต้องการงดส่งชั่วคราว
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSettings((s) => ({ ...s, activeDays: [1, 2, 3, 4, 5] }))}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
+                    >
+                      จ.–ศ.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSettings((s) => ({ ...s, activeDays: [0, 1, 2, 3, 4, 5, 6] }))}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
+                    >
+                      ทุกวัน
+                    </button>
+                  </div>
+                </div>
+
+                {/* Weekday Toggles */}
+                <div className="grid grid-cols-7 gap-1.5">
+                  {WEEKDAY_OPTIONS.map((day) => {
+                    const currentDays = settings.activeDays ?? [0, 1, 2, 3, 4, 5, 6];
+                    const active = currentDays.includes(day.value);
+                    return (
+                      <button
+                        key={day.value}
+                        type="button"
+                        title={day.label}
+                        onClick={() =>
+                          setSettings((s) => {
+                            const prev = s.activeDays ?? [0, 1, 2, 3, 4, 5, 6];
+                            const next = prev.includes(day.value)
+                              ? prev.filter((d) => d !== day.value)
+                              : [...prev, day.value];
+                            return { ...s, activeDays: next };
+                          })
+                        }
+                        className={cn(
+                          "py-2 rounded-xl text-xs font-bold border transition-all text-center",
+                          active
+                            ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                            : "bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700"
+                        )}
+                      >
+                        {day.short}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Special Holidays */}
+                <div className="pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2.5">
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    วันหยุดพิเศษ (งดส่งแจ้งเตือนอัตโนมัติในวันที่เลือก)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="date"
+                      value={newHolidayDate}
+                      onChange={(e) => setNewHolidayDate(e.target.value)}
+                      className="input-field text-xs flex-1"
+                    />
+                    <button
+                      type="button"
+                      disabled={!newHolidayDate}
+                      onClick={() => {
+                        if (!newHolidayDate) return;
+                        setSettings((s) => {
+                          const prev = s.holidayDates ?? [];
+                          if (prev.includes(newHolidayDate)) return s;
+                          return {
+                            ...s,
+                            holidayDates: [...prev, newHolidayDate].sort(),
+                          };
+                        });
+                        setNewHolidayDate("");
+                      }}
+                      className="px-3.5 py-2 text-xs font-bold bg-gray-900 dark:bg-gray-700 hover:bg-gray-800 text-white rounded-xl transition-colors disabled:opacity-40 shrink-0"
+                    >
+                      + เพิ่มวันหยุด
+                    </button>
+                  </div>
+
+                  {(settings.holidayDates?.length ?? 0) > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(settings.holidayDates ?? []).map((dateStr) => {
+                        const d = new Date(`${dateStr}T00:00:00`);
+                        const label = isNaN(d.getTime())
+                          ? dateStr
+                          : d.toLocaleDateString("th-TH", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            });
+                        return (
+                          <span
+                            key={dateStr}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-semibold"
+                          >
+                            {label}
+                            <button
+                              type="button"
+                              aria-label={`ลบวันหยุด ${label}`}
+                              onClick={() =>
+                                setSettings((s) => ({
+                                  ...s,
+                                  holidayDates: (s.holidayDates ?? []).filter((x) => x !== dateStr),
+                                }))
+                              }
+                              className="hover:text-rose-900 dark:hover:text-rose-100"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -29,7 +29,19 @@ export interface LineSummarySettings {
   buttonLabel: string;
   appBaseUrl: string;
   customFooterNote: string;
+  activeDays?: number[];
+  holidayDates?: string[];
 }
+
+export const WEEKDAY_OPTIONS: Array<{ value: number; short: string; label: string }> = [
+  { value: 1, short: "จ.", label: "จันทร์" },
+  { value: 2, short: "อ.", label: "อังคาร" },
+  { value: 3, short: "พ.", label: "พุธ" },
+  { value: 4, short: "พฤ.", label: "พฤหัสบดี" },
+  { value: 5, short: "ศ.", label: "ศุกร์" },
+  { value: 6, short: "ส.", label: "เสาร์" },
+  { value: 0, short: "อา.", label: "อาทิตย์" },
+];
 
 export const DEFAULT_LINE_SUMMARY_SETTINGS: LineSummarySettings = {
   enabled: true,
@@ -47,6 +59,8 @@ export const DEFAULT_LINE_SUMMARY_SETTINGS: LineSummarySettings = {
   buttonLabel: "ดูรายละเอียดใบงาน FM",
   appBaseUrl: "",
   customFooterNote: "",
+  activeDays: [0, 1, 2, 3, 4, 5, 6],
+  holidayDates: [],
 };
 
 export const FM_STATUS_OPTIONS: Array<{
