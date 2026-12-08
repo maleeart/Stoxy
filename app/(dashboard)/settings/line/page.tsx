@@ -61,6 +61,16 @@ export default function LineSummarySettingsPage() {
   const [previewMode, setPreviewMode] = useState<"morning" | "evening">("morning");
   const [newHolidayDate, setNewHolidayDate] = useState<string>("");
   const [upcomingHolidays, setUpcomingHolidays] = useState<Array<{ date: string; name: string }>>([]);
+  const [newForwardUrl, setNewForwardUrl] = useState<string>("");
+  const [pingingUrl, setPingingUrl] = useState<string | null>(null);
+  const [lineQuota, setLineQuota] = useState<{
+    quotaType: string;
+    limit: number | null;
+    used: number;
+    botName: string | null;
+    basicId: string | null;
+  } | null>(null);
+  const [loadingQuota, setLoadingQuota] = useState(false);
 
   const { data: fmWorkOrders = [] } = useQuery({
     queryKey: ["fm_workorders", "line_preview"],
@@ -121,6 +131,29 @@ export default function LineSummarySettingsPage() {
     [firebaseUser, getAuthHeaders]
   );
 
+  const loadQuota = useCallback(async () => {
+    if (!firebaseUser) return;
+    setLoadingQuota(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/settings/line-quota", { headers });
+      const data = await res.json();
+      if (data?.ok) {
+        setLineQuota({
+          quotaType: data.quotaType,
+          limit: data.limit,
+          used: data.used,
+          botName: data.botName,
+          basicId: data.basicId,
+        });
+      }
+    } catch {
+      // ignore quota display errors silently
+    } finally {
+      setLoadingQuota(false);
+    }
+  }, [firebaseUser, getAuthHeaders]);
+
   useEffect(() => {
     if (!firebaseUser || !isAdmin) {
       setLoading(false);
@@ -144,6 +177,7 @@ export default function LineSummarySettingsPage() {
         }
       }),
       loadGroups(false),
+      loadQuota(),
       getAuthHeaders()
         .then((headers) => fetch("/api/settings/thai-holidays", { headers }))
         .then((r) => r.json())
@@ -154,7 +188,7 @@ export default function LineSummarySettingsPage() {
         })
         .catch(() => {}),
     ]).finally(() => setLoading(false));
-  }, [firebaseUser, isAdmin, loadGroups]);
+  }, [firebaseUser, isAdmin, loadGroups, loadQuota, getAuthHeaders]);
 
   const selectedGroup = useMemo(
     () => groups.find((g) => g.groupId === selectedGroupId) || null,
@@ -437,6 +471,53 @@ export default function LineSummarySettingsPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left: Settings Form */}
             <div className="lg:col-span-7 space-y-5">
+              {/* LINE Monthly Quota Bar */}
+              {lineQuota && (
+                <div className="bg-white dark:bg-gray-900 rounded-2xl border border-blue-200/70 dark:border-blue-900/50 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-gray-900 dark:text-white truncate">
+                        โควต้าข้อความ LINE ประจำเดือนนี้
+                        {lineQuota.botName
+                          ? ` · บอท ${lineQuota.botName}${lineQuota.basicId ? ` (${lineQuota.basicId})` : ""}`
+                          : ""}
+                      </p>
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                        {lineQuota.limit != null
+                          ? `ใช้ไปแล้ว ${lineQuota.used.toLocaleString()} / ${lineQuota.limit.toLocaleString()} ข้อความ (คงเหลือ ${Math.max(0, lineQuota.limit - lineQuota.used).toLocaleString()} ข้อความ · รวมทุกระบบที่ใช้บอทนี้)`
+                          : `ใช้ไปแล้ว ${lineQuota.used.toLocaleString()} ข้อความในเดือนนี้ (แพ็กเกจไม่จำกัด)`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={loadQuota}
+                      disabled={loadingQuota}
+                      title="รีเฟรชยอดโควต้า LINE"
+                      className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 shrink-0"
+                    >
+                      <RefreshCw className={cn("w-3.5 h-3.5", loadingQuota && "animate-spin")} />
+                    </button>
+                  </div>
+                  {lineQuota.limit != null && lineQuota.limit > 0 && (
+                    <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                      <div
+                        style={{
+                          width: `${Math.min(100, Math.round((lineQuota.used / lineQuota.limit) * 100))}%`,
+                        }}
+                        className={cn(
+                          "h-full rounded-full transition-all",
+                          lineQuota.used / lineQuota.limit >= 0.9
+                            ? "bg-rose-500"
+                            : lineQuota.used / lineQuota.limit >= 0.75
+                            ? "bg-amber-500"
+                            : "bg-emerald-500"
+                        )}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Master Toggle */}
               <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 p-5 flex items-center justify-between gap-4">
                 <div>
@@ -638,6 +719,138 @@ export default function LineSummarySettingsPage() {
                     {addingManualGroup ? "กำลังเพิ่ม..." : "+ เพิ่มกลุ่ม"}
                   </button>
                 </div>
+              </div>
+
+              {/* Webhook Forwarder Card (Shared LINE Bot across apps e.g. BD Report) */}
+              <div className="bg-white dark:bg-gray-900 rounded-2xl border border-indigo-200/70 dark:border-indigo-900/50 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 flex items-center justify-center">
+                      <ExternalLink className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-gray-900 dark:text-white">
+                        ส่งต่อ Webhook ไปยังระบบอื่น (เช่น BD Report)
+                      </h3>
+                      <p className="text-xs text-gray-400">
+                        ใช้บอทตัวเดียวร่วมกันหลายเว็บ เมื่อบอทเข้ากลุ่มใหม่ ชื่อกลุ่มจะขึ้นทั้ง 2 ระบบอัตโนมัติ
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        webhookForwardEnabled: !(s.webhookForwardEnabled ?? true),
+                      }))
+                    }
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0",
+                      (settings.webhookForwardEnabled ?? true)
+                        ? "bg-indigo-600 text-white"
+                        : "bg-gray-200 dark:bg-gray-700 text-gray-500"
+                    )}
+                  >
+                    {(settings.webhookForwardEnabled ?? true) ? "เปิดส่งต่อ" : "ปิดอยู่"}
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={newForwardUrl}
+                    onChange={(e) => setNewForwardUrl(e.target.value)}
+                    placeholder="https://<โดเมน-bdreport>/api/line-webhook"
+                    className="input-field font-mono text-xs flex-1"
+                  />
+                  <button
+                    type="button"
+                    disabled={!newForwardUrl.trim()}
+                    onClick={() => {
+                      const u = newForwardUrl.trim();
+                      if (!u.startsWith("https://")) {
+                        toast.error("URL ต้องขึ้นต้นด้วย https://");
+                        return;
+                      }
+                      if (
+                        typeof window !== "undefined" &&
+                        u.replace(/\/$/, "") === `${window.location.origin}/api/line-webhook`
+                      ) {
+                        toast.error("ห้ามใส่ URL Webhook ของ Stoxy เองครับ");
+                        return;
+                      }
+                      setSettings((s) => {
+                        const prev = s.webhookForwardUrls ?? [];
+                        if (prev.includes(u)) return s;
+                        return { ...s, webhookForwardUrls: [...prev, u] };
+                      });
+                      setNewForwardUrl("");
+                      toast.info("เพิ่ม URL แล้ว อย่าลืมกด 'บันทึกการตั้งค่า' ด้านล่างนะครับ");
+                    }}
+                    className="px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl transition-colors disabled:opacity-40 shrink-0"
+                  >
+                    + เพิ่ม URL
+                  </button>
+                </div>
+
+                {(settings.webhookForwardUrls?.length ?? 0) > 0 && (
+                  <div className="space-y-2">
+                    {(settings.webhookForwardUrls ?? []).map((u) => (
+                      <div
+                        key={u}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-gray-800/60 border border-slate-200 dark:border-gray-700 px-3 py-2"
+                      >
+                        <span className="font-mono text-xs text-slate-700 dark:text-gray-200 truncate">
+                          {u}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={pingingUrl === u}
+                            onClick={async () => {
+                              setPingingUrl(u);
+                              try {
+                                const headers = await getAuthHeaders();
+                                const res = await fetch("/api/settings/line-quota", {
+                                  method: "POST",
+                                  headers,
+                                  body: JSON.stringify({ targetUrl: u }),
+                                });
+                                const data = await res.json();
+                                if (data?.ok) {
+                                  toast.success(`เชื่อมต่อสำเร็จ (HTTP ${data.status})`);
+                                } else {
+                                  toast.error(data?.error || "ทดสอบเชื่อมต่อไม่สำเร็จ");
+                                }
+                              } catch {
+                                toast.error("ไม่สามารถทดสอบเชื่อมต่อได้");
+                              } finally {
+                                setPingingUrl(null);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-700 hover:bg-indigo-50 text-indigo-700 dark:text-indigo-300 disabled:opacity-50"
+                          >
+                            {pingingUrl === u ? "กำลังทดสอบ..." : "ทดสอบ Ping"}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`ลบ ${u}`}
+                            onClick={() =>
+                              setSettings((s) => ({
+                                ...s,
+                                webhookForwardUrls: (s.webhookForwardUrls ?? []).filter((x) => x !== u),
+                              }))
+                            }
+                            className="p-1 text-gray-400 hover:text-rose-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Schedule Days & Special Holidays Card */}

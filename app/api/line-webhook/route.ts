@@ -62,13 +62,75 @@ async function upsertActiveGroup(groupId: string, forceRefreshName = false): Pro
   return groupName;
 }
 
+async function resolveForwardUrls(selfOrigin: string): Promise<string[]> {
+  const urls = new Set<string>();
+
+  const envRaw = process.env.LINE_WEBHOOK_FORWARD_URL || "";
+  for (const part of envRaw.split(",")) {
+    const u = part.trim();
+    if (u.startsWith("https://")) urls.add(u);
+  }
+
+  try {
+    const db = getAdminDb();
+    const snap = await db.collection("settings").doc("line_summary").get();
+    if (snap.exists) {
+      const data = snap.data() || {};
+      if (data.webhookForwardEnabled !== false && Array.isArray(data.webhookForwardUrls)) {
+        for (const item of data.webhookForwardUrls) {
+          const u = String(item || "").trim();
+          if (u.startsWith("https://")) urls.add(u);
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[LINE Webhook] Failed reading forward settings:", err);
+  }
+
+  const selfWebhook = `${selfOrigin.replace(/\/$/, "")}/api/line-webhook`;
+  return Array.from(urls).filter((u) => u.replace(/\/$/, "") !== selfWebhook);
+}
+
+async function forwardWebhook(rawBody: string, signature: string | null, targetUrls: string[]) {
+  if (targetUrls.length === 0) return;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "x-stoxy-forwarded": "1",
+  };
+  if (signature) {
+    headers["x-line-signature"] = signature;
+  }
+
+  await Promise.allSettled(
+    targetUrls.map(async (targetUrl) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch(targetUrl, {
+          method: "POST",
+          headers,
+          body: rawBody,
+          signal: controller.signal,
+        });
+        console.log(`[LINE Webhook] Forwarded to ${targetUrl} -> HTTP ${res.status}`);
+      } catch (err) {
+        console.error(`[LINE Webhook] Forward failed to ${targetUrl}:`, err);
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+}
+
 export async function GET() {
   return NextResponse.json({ ok: true, service: "Stoxy LINE Webhook" });
 }
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const rawBody = await req.text();
+    const body = rawBody ? JSON.parse(rawBody) : {};
     const events = Array.isArray(body?.events) ? body.events : [];
 
     for (const event of events) {
@@ -110,6 +172,13 @@ export async function POST(req: Request) {
           );
         }
       }
+    }
+
+    // Forward raw webhook payload to secondary apps (e.g. BD Report) if not already forwarded
+    if (req.headers.get("x-stoxy-forwarded") !== "1" && rawBody) {
+      const selfOrigin = new URL(req.url).origin;
+      const targetUrls = await resolveForwardUrls(selfOrigin);
+      await forwardWebhook(rawBody, req.headers.get("x-line-signature"), targetUrls);
     }
 
     return NextResponse.json({ ok: true });

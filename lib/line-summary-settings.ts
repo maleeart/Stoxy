@@ -33,6 +33,8 @@ export interface LineSummarySettings {
   holidayDates?: string[];
   skipThaiHolidays?: boolean;
   bypassDates?: string[];
+  webhookForwardEnabled?: boolean;
+  webhookForwardUrls?: string[];
 }
 
 export const WEEKDAY_OPTIONS: Array<{ value: number; short: string; label: string }> = [
@@ -65,6 +67,8 @@ export const DEFAULT_LINE_SUMMARY_SETTINGS: LineSummarySettings = {
   holidayDates: [],
   skipThaiHolidays: true,
   bypassDates: [],
+  webhookForwardEnabled: true,
+  webhookForwardUrls: [],
 };
 
 export const FM_STATUS_OPTIONS: Array<{
