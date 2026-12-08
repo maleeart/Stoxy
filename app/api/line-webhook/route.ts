@@ -105,7 +105,7 @@ async function forwardWebhook(rawBody: string, signature: string | null, targetU
   await Promise.allSettled(
     targetUrls.map(async (targetUrl) => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
+      const timer = setTimeout(() => controller.abort(), 25000);
       try {
         const res = await fetch(targetUrl, {
           method: "POST",

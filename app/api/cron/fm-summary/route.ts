@@ -632,6 +632,7 @@ async function handleSummary(req: Request) {
 
   const targetGroupIdParam = (url.searchParams.get("groupId") || "").trim();
   const isTestSingleGroup = Boolean(targetGroupIdParam);
+  const isDryRun = url.searchParams.get("dryRun") === "1";
   const modeParam = url.searchParams.get("mode");
   let mode: "morning" | "evening" = "morning";
 
@@ -828,6 +829,28 @@ async function handleSummary(req: Request) {
         contents: flexContents,
       };
 
+      if (isDryRun) {
+        // Verify bot membership in this group via read-only summary endpoint (sends nothing)
+        const summaryRes = await fetch(
+          `https://api.line.me/v2/bot/group/${encodeURIComponent(group.groupId)}/summary`,
+          {
+            headers: { Authorization: `Bearer ${LINE_TOKEN}` },
+            cache: "no-store",
+          }
+        );
+        const summaryData = summaryRes.ok ? await summaryRes.json() : null;
+        return {
+          to: group.groupId,
+          groupName: summaryData?.groupName || group.groupName,
+          botInGroup: summaryRes.ok,
+          matched: matchingOrders.length,
+          flexType: flexContents?.type || "unknown",
+          status: summaryRes.status,
+          ok: summaryRes.ok,
+          body: summaryRes.ok ? "DRY_RUN_READY" : await summaryRes.text(),
+        };
+      }
+
       const res = await sendLineMessage(group.groupId, flexMessage, fallbackText);
       const bodyText = await res.text();
 
@@ -863,9 +886,25 @@ async function handleSummary(req: Request) {
   return NextResponse.json(
     {
       ok: allOk,
+      dryRun: isDryRun || undefined,
       mode,
       date: todayKey,
       isTestSingleGroup,
+      ...(isDryRun
+        ? {
+            schedule: {
+              enabled: settings.enabled,
+              morningEnabled: settings.morningEnabled,
+              morningTime: settings.morningTime,
+              eveningEnabled: settings.eveningEnabled,
+              eveningTime: settings.eveningTime,
+              activeDays: settings.activeDays ?? [0, 1, 2, 3, 4, 5, 6],
+              skipThaiHolidays: settings.skipThaiHolidays ?? true,
+              webhookForwardEnabled: settings.webhookForwardEnabled ?? true,
+              webhookForwardUrls: settings.webhookForwardUrls ?? [],
+            },
+          }
+        : {}),
       matched: pushResults.length === 1 ? pushResults[0].matched : totalMatched,
       pushResults,
     },
