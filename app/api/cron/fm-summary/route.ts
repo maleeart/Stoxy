@@ -570,7 +570,14 @@ function buildFlexContents(params: {
   };
 }
 
-async function sendLineMessage(to: string, messageObj: any, fallbackText: string) {
+async function sendLineMessage(
+  to: string,
+  messageObj: any,
+  fallbackText: string,
+  iconUrl?: string
+) {
+  const sender = iconUrl ? { name: "Stoxy FM", iconUrl } : { name: "Stoxy FM" };
+
   let res = await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
     headers: {
@@ -579,9 +586,23 @@ async function sendLineMessage(to: string, messageObj: any, fallbackText: string
     },
     body: JSON.stringify({
       to,
-      messages: [messageObj],
+      messages: [{ ...messageObj, sender }],
     }),
   });
+
+  if (!res.ok && res.status === 400 && iconUrl) {
+    res = await fetch("https://api.line.me/v2/bot/message/push", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${LINE_TOKEN}`,
+      },
+      body: JSON.stringify({
+        to,
+        messages: [{ ...messageObj, sender: { name: "Stoxy FM" } }],
+      }),
+    });
+  }
 
   if (!res.ok && res.status === 400) {
     res = await fetch("https://api.line.me/v2/bot/message/push", {
@@ -592,7 +613,7 @@ async function sendLineMessage(to: string, messageObj: any, fallbackText: string
       },
       body: JSON.stringify({
         to,
-        messages: [{ type: "text", text: fallbackText.slice(0, 4900) }],
+        messages: [{ type: "text", text: fallbackText.slice(0, 4900), sender: { name: "Stoxy FM" } }],
       }),
     });
   }
@@ -766,6 +787,7 @@ async function handleSummary(req: Request) {
     baseUrl = rawBaseUrl;
   }
   const fmUrl = baseUrl ? `${baseUrl}/fm` : "";
+  const iconUrl = baseUrl && baseUrl.startsWith("https://") ? `${baseUrl}/icons/icon-192.png` : undefined;
   const title = mode === "morning" ? settings.morningTitle : settings.eveningTitle;
 
   const pushResults = await Promise.all(
@@ -851,7 +873,7 @@ async function handleSummary(req: Request) {
         };
       }
 
-      const res = await sendLineMessage(group.groupId, flexMessage, fallbackText);
+      const res = await sendLineMessage(group.groupId, flexMessage, fallbackText, iconUrl);
       const bodyText = await res.text();
 
       if (res.ok && !isTestSingleGroup) {

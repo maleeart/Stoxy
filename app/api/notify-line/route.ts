@@ -15,7 +15,10 @@ export async function POST(req: Request) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${TOKEN}`,
         },
-        body: JSON.stringify({ to, messages: [{ type: "text", text: message }] }),
+        body: JSON.stringify({
+          to,
+          messages: [{ type: "text", text: message, sender: { name: "Stoxy FM" } }],
+        }),
       })
     )
   );
