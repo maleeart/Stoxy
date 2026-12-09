@@ -1,15 +1,21 @@
 import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { fetchLineGroupName, getAdminDb } from "@/lib/firebase-admin";
+import {
+  DEFAULT_LINE_SUMMARY_SETTINGS,
+  type LineGroupConfig,
+  type LineSummarySettings,
+} from "@/lib/line-summary-settings";
+import { buildGroupFMSummaryPayload, getBangkokMinutes } from "@/lib/fm-line-flex";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 
-async function replyLine(replyToken: string, text: string) {
-  if (!TOKEN || !replyToken) return;
-  await fetch("https://api.line.me/v2/bot/message/reply", {
+async function replyLineMessages(replyToken: string, messages: any[]) {
+  if (!TOKEN || !replyToken || messages.length === 0) return null;
+  return fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -17,9 +23,50 @@ async function replyLine(replyToken: string, text: string) {
     },
     body: JSON.stringify({
       replyToken,
-      messages: [{ type: "text", text }],
+      messages,
     }),
   });
+}
+
+async function replyFMSummaryToGroup(
+  reqUrl: URL,
+  groupId: string,
+  replyToken: string,
+  modeHint?: "morning" | "evening"
+) {
+  if (!TOKEN || !replyToken) return;
+  const db = getAdminDb();
+  const [settingsSnap, groupSnap, woSnap] = await Promise.all([
+    db.collection("settings").doc("line_summary").get(),
+    db.collection("line_groups").doc(groupId).get(),
+    db.collection("fm_workorders").get(),
+  ]);
+
+  const settings: LineSummarySettings = {
+    ...DEFAULT_LINE_SUMMARY_SETTINGS,
+    ...(settingsSnap.exists ? (settingsSnap.data() as Partial<LineSummarySettings>) : {}),
+  };
+  const groupData = groupSnap.exists ? (groupSnap.data() as Partial<LineGroupConfig>) : {};
+  const allWorkOrders = woSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
+
+  const now = new Date();
+  const mode: "morning" | "evening" =
+    modeHint || (getBangkokMinutes(now) < 12 * 60 ? "morning" : "evening");
+
+  const { flexMessage, iconUrl } = buildGroupFMSummaryPayload({
+    allWorkOrders,
+    groupWorkTypesFilter: groupData.workTypesFilter,
+    settings,
+    mode,
+    reqUrl,
+    now,
+  });
+
+  const sender = iconUrl ? { name: "Stoxy FM", iconUrl } : { name: "Stoxy FM" };
+  const res = await replyLineMessages(replyToken, [{ ...flexMessage, sender }]);
+  if (res && !res.ok) {
+    console.error("[LINE Webhook] FM reply failed:", res.status, await res.text());
+  }
 }
 
 async function upsertActiveGroup(groupId: string, forceRefreshName = false): Promise<string> {
@@ -49,7 +96,8 @@ async function upsertActiveGroup(groupId: string, forceRefreshName = false): Pro
     return data.groupName;
   }
 
-  const groupName = forceRefreshName || !hasRealName ? await fetchLineGroupName(groupId) : data.groupName;
+  const groupName =
+    forceRefreshName || !hasRealName ? await fetchLineGroupName(groupId) : data.groupName;
   await ref.set(
     {
       groupId,
@@ -123,29 +171,51 @@ async function forwardWebhook(rawBody: string, signature: string | null, targetU
   );
 }
 
+function parseFMCommand(rawText: string): { isFM: boolean; mode?: "morning" | "evening" } {
+  const normalized = rawText.trim().toLowerCase().replace(/\s+/g, " ");
+  if (normalized === "fm" || normalized === "/fm") {
+    return { isFM: true };
+  }
+  if (normalized === "fm เช้า" || normalized === "/fm เช้า") {
+    return { isFM: true, mode: "morning" };
+  }
+  if (normalized === "fm เย็น" || normalized === "/fm เย็น" || normalized === "fm สรุป") {
+    return { isFM: true, mode: "evening" };
+  }
+  return { isFM: false };
+}
+
 export async function GET() {
   return NextResponse.json({ ok: true, service: "Stoxy LINE Webhook" });
 }
 
 export async function POST(req: Request) {
   try {
+    const reqUrl = new URL(req.url);
     const rawBody = await req.text();
     const body = rawBody ? JSON.parse(rawBody) : {};
     const events = Array.isArray(body?.events) ? body.events : [];
+
+    let allEventsWereStoxyCommands = events.length > 0;
 
     for (const event of events) {
       const sourceType = event?.source?.type;
       const groupId = event?.source?.groupId;
 
-      if (sourceType !== "group" || !groupId) continue;
+      if (sourceType !== "group" || !groupId) {
+        allEventsWereStoxyCommands = false;
+        continue;
+      }
 
       if (event.type === "join") {
+        allEventsWereStoxyCommands = false;
         const groupName = await upsertActiveGroup(groupId, true);
         console.log(`[LINE Webhook] join groupId=${groupId} name=${groupName}`);
         continue;
       }
 
       if (event.type === "leave") {
+        allEventsWereStoxyCommands = false;
         const db = getAdminDb();
         await db.collection("line_groups").doc(groupId).set(
           {
@@ -161,23 +231,38 @@ export async function POST(req: Request) {
       }
 
       if (event.type === "message") {
-        const text = (event?.message?.text ?? "").trim().toLowerCase();
-        const isGroupIdCmd = text === "/groupid" || text === "groupid";
+        const rawText = String(event?.message?.text ?? "").trim();
+        const lowerText = rawText.toLowerCase();
+        const isGroupIdCmd = lowerText === "/groupid" || lowerText === "groupid";
+        const fmCmd = parseFMCommand(rawText);
+
         const groupName = await upsertActiveGroup(groupId, isGroupIdCmd);
 
         if (isGroupIdCmd) {
-          await replyLine(
-            event.replyToken,
-            `✅ ลงทะเบียนกลุ่ม "${groupName}" เข้าสู่ระบบ Stoxy เรียบร้อยแล้ว\n📌 Group ID: ${groupId}\n\nผู้ดูแลระบบสามารถเข้าไปเปิดรับสรุปรายวันและเลือกประเภทงานของกลุ่มนี้ได้ที่เมนู ตั้งค่า > แจ้งเตือน LINE (/settings/line) ครับ`
-          );
+          await replyLineMessages(event.replyToken, [
+            {
+              type: "text",
+              text: `✅ ลงทะเบียนกลุ่ม "${groupName}" เข้าสู่ระบบ Stoxy เรียบร้อยแล้ว\n📌 Group ID: ${groupId}\n\nผู้ดูแลระบบสามารถเข้าไปเปิดรับสรุปรายวันและเลือกประเภทงานของกลุ่มนี้ได้ที่เมนู ตั้งค่า > แจ้งเตือน LINE (/settings/line) ครับ`,
+              sender: { name: "Stoxy FM" },
+            },
+          ]);
+          continue;
         }
+
+        if (fmCmd.isFM) {
+          await replyFMSummaryToGroup(reqUrl, groupId, event.replyToken, fmCmd.mode);
+          continue;
+        }
+
+        allEventsWereStoxyCommands = false;
+      } else {
+        allEventsWereStoxyCommands = false;
       }
     }
 
-    // Forward raw webhook payload to secondary apps (e.g. BD Report) if not already forwarded
-    if (req.headers.get("x-stoxy-forwarded") !== "1" && rawBody) {
-      const selfOrigin = new URL(req.url).origin;
-      const targetUrls = await resolveForwardUrls(selfOrigin);
+    // Forward raw webhook payload to secondary apps (e.g. BD Report) unless this was purely a Stoxy bot command ("fm" / "/groupid")
+    if (req.headers.get("x-stoxy-forwarded") !== "1" && rawBody && !allEventsWereStoxyCommands) {
+      const targetUrls = await resolveForwardUrls(reqUrl.origin);
       await forwardWebhook(rawBody, req.headers.get("x-line-signature"), targetUrls);
     }
 

@@ -525,6 +525,9 @@ export default function LineSummarySettingsPage() {
                   <p className="text-xs text-gray-400 mt-0.5">
                     ส่งเข้ากลุ่มที่เปิดรับสรุป ({enabledGroupsCount}/{activeGroups.length} กลุ่ม) ตามเวลาไทย UTC+7
                   </p>
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-1">
+                    💡 พิมพ์ <code className="px-1 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 font-bold">fm</code> (หรือ <code className="px-1 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 font-bold">BD</code>) ในกลุ่ม LINE เพื่อเรียกดูสรุปฟรี 0 โควตาได้ตลอดเวลา (แม้ปิดส่งอัตโนมัติไว้)
+                  </p>
                 </div>
                 <button
                   type="button"
