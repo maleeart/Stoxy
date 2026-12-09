@@ -143,8 +143,17 @@ async function handleSummary(req: Request) {
       const activeDays = Array.isArray(settings.activeDays)
         ? settings.activeDays
         : [0, 1, 2, 3, 4, 5, 6];
+      const morningDays = Array.isArray(settings.morningDays)
+        ? settings.morningDays
+        : activeDays;
+      const eveningDays = Array.isArray(settings.eveningDays)
+        ? settings.eveningDays
+        : activeDays;
       const bangkokDow = getBangkokDayOfWeek(now);
-      if (!activeDays.includes(bangkokDow)) {
+      const allowMorningToday = morningDays.includes(bangkokDow);
+      const allowEveningToday = eveningDays.includes(bangkokDow);
+
+      if (!allowMorningToday && !allowEveningToday) {
         return NextResponse.json({
           ok: true,
           skipped: true,
@@ -152,15 +161,28 @@ async function handleSummary(req: Request) {
         });
       }
     }
+    const activeDaysFallback = Array.isArray(settings.activeDays)
+      ? settings.activeDays
+      : [0, 1, 2, 3, 4, 5, 6];
+    const morningDays = Array.isArray(settings.morningDays)
+      ? settings.morningDays
+      : activeDaysFallback;
+    const eveningDays = Array.isArray(settings.eveningDays)
+      ? settings.eveningDays
+      : activeDaysFallback;
+    const bangkokDow = getBangkokDayOfWeek(now);
+
     const morningTarget = parseHHmmToMinutes(settings.morningTime) ?? 8 * 60 + 30;
     const eveningTarget = parseHHmmToMinutes(settings.eveningTime) ?? 17 * 60;
 
     const inMorningWindow =
       settings.morningEnabled &&
+      (isBypassed || morningDays.includes(bangkokDow)) &&
       currentMinutes >= morningTarget &&
       currentMinutes < morningTarget + 45;
     const inEveningWindow =
       settings.eveningEnabled &&
+      (isBypassed || eveningDays.includes(bangkokDow)) &&
       currentMinutes >= eveningTarget &&
       currentMinutes < eveningTarget + 45;
 
@@ -198,7 +220,13 @@ async function handleSummary(req: Request) {
     const groupsSnap = await db.collection("line_groups").get();
     const enabledGroups = groupsSnap.docs
       .map((d) => ({ ...(d.data() as LineGroupConfig), groupId: d.id }))
-      .filter((g) => g.isActive === true && g.isEnabled === true);
+      .filter((g) => {
+        if (g.isActive !== true || g.isEnabled !== true) return false;
+        const rMode = g.receiveMode || "both";
+        if (rMode === "morning" && mode !== "morning") return false;
+        if (rMode === "evening" && mode !== "evening") return false;
+        return true;
+      });
 
     if (enabledGroups.length === 0) {
       return NextResponse.json({
@@ -308,6 +336,8 @@ async function handleSummary(req: Request) {
               eveningEnabled: settings.eveningEnabled,
               eveningTime: settings.eveningTime,
               activeDays: settings.activeDays ?? [0, 1, 2, 3, 4, 5, 6],
+              morningDays: settings.morningDays ?? settings.activeDays ?? [0, 1, 2, 3, 4, 5, 6],
+              eveningDays: settings.eveningDays ?? settings.activeDays ?? [0, 1, 2, 3, 4, 5, 6],
               skipThaiHolidays: settings.skipThaiHolidays ?? true,
               webhookForwardEnabled: settings.webhookForwardEnabled ?? true,
               webhookForwardUrls: settings.webhookForwardUrls ?? [],

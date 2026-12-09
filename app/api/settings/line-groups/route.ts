@@ -50,6 +50,10 @@ export async function GET(req: Request) {
           groupName,
           isActive: raw.isActive !== false,
           isEnabled: Boolean(raw.isEnabled),
+          receiveMode:
+            raw.receiveMode === "morning" || raw.receiveMode === "evening"
+              ? raw.receiveMode
+              : "both",
           workTypesFilter: Array.isArray(raw.workTypesFilter) ? raw.workTypesFilter : [],
           lastMorningSentDate: raw.lastMorningSentDate,
           lastEveningSentDate: raw.lastEveningSentDate,
@@ -154,6 +158,13 @@ export async function PATCH(req: Request) {
     }
     if (Array.isArray(body.workTypesFilter)) {
       updateData.workTypesFilter = body.workTypesFilter.map((x: any) => String(x));
+    }
+    if (
+      body.receiveMode === "both" ||
+      body.receiveMode === "morning" ||
+      body.receiveMode === "evening"
+    ) {
+      updateData.receiveMode = body.receiveMode;
     }
 
     await ref.set(updateData, { merge: true });

@@ -5,6 +5,7 @@ export interface LineGroupConfig {
   groupName: string;
   isActive: boolean;
   isEnabled: boolean;
+  receiveMode?: "both" | "morning" | "evening";
   workTypesFilter: string[];
   lastMorningSentDate?: string;
   lastEveningSentDate?: string;
@@ -30,6 +31,8 @@ export interface LineSummarySettings {
   appBaseUrl: string;
   customFooterNote: string;
   activeDays?: number[];
+  morningDays?: number[];
+  eveningDays?: number[];
   holidayDates?: string[];
   skipThaiHolidays?: boolean;
   bypassDates?: string[];

@@ -298,7 +298,10 @@ export default function LineSummarySettingsPage() {
     );
   }
 
-  async function patchGroup(groupId: string, patch: Partial<Pick<LineGroupConfig, "isEnabled" | "workTypesFilter">>) {
+  async function patchGroup(
+    groupId: string,
+    patch: Partial<Pick<LineGroupConfig, "isEnabled" | "workTypesFilter" | "receiveMode">>
+  ) {
     setGroups((prev) =>
       prev.map((g) => (g.groupId === groupId ? { ...g, ...patch } : g))
     );
@@ -661,7 +664,41 @@ export default function LineSummarySettingsPage() {
                           </div>
 
                           {group.isActive && (
-                            <div onClick={(e) => e.stopPropagation()}>
+                            <div onClick={(e) => e.stopPropagation()} className="space-y-3">
+                              <div>
+                                <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
+                                  ช่วงเวลาที่รับสรุปของกลุ่มนี้:
+                                </p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(
+                                    [
+                                      { value: "both", label: "ทั้งเช้าและเย็น" },
+                                      { value: "morning", label: "☀️ เฉพาะรอบเช้า" },
+                                      { value: "evening", label: "🌆 เฉพาะรอบเย็น" },
+                                    ] as const
+                                  ).map((opt) => {
+                                    const currentMode = group.receiveMode || "both";
+                                    const active = currentMode === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        onClick={() => patchGroup(group.groupId, { receiveMode: opt.value })}
+                                        className={cn(
+                                          "px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all",
+                                          active
+                                            ? "bg-emerald-600 text-white border-emerald-600"
+                                            : "bg-gray-50 dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700"
+                                        )}
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div>
                               <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
                                 ประเภทงานที่จะส่งเข้ากลุ่มนี้:
                               </p>
@@ -696,6 +733,7 @@ export default function LineSummarySettingsPage() {
                                     </button>
                                   );
                                 })}
+                              </div>
                               </div>
                             </div>
                           )}
@@ -872,17 +910,45 @@ export default function LineSummarySettingsPage() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setSettings((s) => ({ ...s, activeDays: [1, 2, 3, 4, 5] }))}
+                      onClick={() =>
+                        setSettings((s) => ({
+                          ...s,
+                          activeDays: [1, 5],
+                          morningDays: [1],
+                          eveningDays: [5],
+                        }))
+                      }
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                    >
+                      เช้า จ. / เย็น ศ.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings((s) => ({
+                          ...s,
+                          activeDays: [1, 2, 3, 4, 5],
+                          morningDays: [1, 2, 3, 4, 5],
+                          eveningDays: [1, 2, 3, 4, 5],
+                        }))
+                      }
                       className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
                     >
                       จ.–ศ.
                     </button>
                     <button
                       type="button"
-                      onClick={() => setSettings((s) => ({ ...s, activeDays: [0, 1, 2, 3, 4, 5, 6] }))}
+                      onClick={() =>
+                        setSettings((s) => ({
+                          ...s,
+                          activeDays: [0, 1, 2, 3, 4, 5, 6],
+                          morningDays: [0, 1, 2, 3, 4, 5, 6],
+                          eveningDays: [0, 1, 2, 3, 4, 5, 6],
+                        }))
+                      }
                       className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300"
                     >
                       ทุกวัน
@@ -1181,6 +1247,44 @@ export default function LineSummarySettingsPage() {
                 </div>
 
                 <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
+                    วันส่งรอบเช้า (เลือกแยกจากรอบเย็นได้)
+                  </label>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {WEEKDAY_OPTIONS.map((day) => {
+                      const currentDays =
+                        settings.morningDays ?? settings.activeDays ?? [0, 1, 2, 3, 4, 5, 6];
+                      const active = currentDays.includes(day.value);
+                      return (
+                        <button
+                          key={`m-${day.value}`}
+                          type="button"
+                          title={day.label}
+                          onClick={() =>
+                            setSettings((s) => {
+                              const prev =
+                                s.morningDays ?? s.activeDays ?? [0, 1, 2, 3, 4, 5, 6];
+                              const next = prev.includes(day.value)
+                                ? prev.filter((d) => d !== day.value)
+                                : [...prev, day.value];
+                              return { ...s, morningDays: next };
+                            })
+                          }
+                          className={cn(
+                            "py-1.5 rounded-xl text-xs font-bold border transition-all text-center",
+                            active
+                              ? "bg-amber-500 text-white border-amber-500"
+                              : "bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700"
+                          )}
+                        >
+                          {day.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
                   <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
                     หัวข้อข้อความรอบเช้า
                   </label>
@@ -1270,6 +1374,44 @@ export default function LineSummarySettingsPage() {
                       placeholder="สรุปใบงาน FM ประจำวัน"
                       className="input-field"
                     />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">
+                    วันส่งรอบเย็น (เลือกแยกจากรอบเช้าได้)
+                  </label>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {WEEKDAY_OPTIONS.map((day) => {
+                      const currentDays =
+                        settings.eveningDays ?? settings.activeDays ?? [0, 1, 2, 3, 4, 5, 6];
+                      const active = currentDays.includes(day.value);
+                      return (
+                        <button
+                          key={`e-${day.value}`}
+                          type="button"
+                          title={day.label}
+                          onClick={() =>
+                            setSettings((s) => {
+                              const prev =
+                                s.eveningDays ?? s.activeDays ?? [0, 1, 2, 3, 4, 5, 6];
+                              const next = prev.includes(day.value)
+                                ? prev.filter((d) => d !== day.value)
+                                : [...prev, day.value];
+                              return { ...s, eveningDays: next };
+                            })
+                          }
+                          className={cn(
+                            "py-1.5 rounded-xl text-xs font-bold border transition-all text-center",
+                            active
+                              ? "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                              : "bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700"
+                          )}
+                        >
+                          {day.short}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
