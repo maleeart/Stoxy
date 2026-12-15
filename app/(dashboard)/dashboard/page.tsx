@@ -4,7 +4,7 @@ import {
   Package, CheckCircle, ArrowLeftRight, AlertTriangle,
   Clock, Activity, TrendingUp, PackageOpen, History,
   Search, ChevronRight, ShieldCheck, ScanLine, Wrench,
-  PackageSearch, Filter,
+  PackageSearch, Filter, Eye, EyeOff, SlidersHorizontal,
 } from "lucide-react";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import { useDashboardStats, useRecentMovements } from "@/hooks/useInventory";
@@ -23,7 +23,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
 } from "recharts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -349,6 +349,41 @@ export default function DashboardPage() {
 
   const [chartDays, setChartDays] = useState<7 | 30>(7);
   const [workTypeFilter, setWorkTypeFilter] = useState<string>("all");
+  const [hiddenWorkTypes, setHiddenWorkTypes] = useState<string[]>([]);
+  const [showWorkTypeCustomize, setShowWorkTypeCustomize] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("stoxy_dashboard_hidden_worktypes");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setHiddenWorkTypes(parsed.map(String));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleWorkTypeVisibility = (wt: string) => {
+    setHiddenWorkTypes((prev) => {
+      const next = prev.includes(wt) ? prev.filter((x) => x !== wt) : [...prev, wt];
+      try {
+        localStorage.setItem("stoxy_dashboard_hidden_worktypes", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const resetVisibleWorkTypes = () => {
+    setHiddenWorkTypes([]);
+    try {
+      localStorage.removeItem("stoxy_dashboard_hidden_worktypes");
+    } catch {
+      // ignore storage errors
+    }
+  };
   const { data: stats, isLoading: statsLoading } = useDashboardStats();
   const { data: movements = [], isLoading: movementsLoading } = useRecentMovements(500);
   const { data: items = [] } = useInventoryItems();
@@ -472,9 +507,13 @@ export default function DashboardPage() {
           itemCount: wtItems.length,
           lowStockCount: wtLowStock,
         };
-      })
-      .filter((row) => row.fmTotal > 0 || row.itemCount > 0 || row.workType === "งานไฟฟ้า" || row.workType === "งานระบบปรับอากาศ");
+      });
   }, [availableWorkTypes, fmWorkOrders, items]);
+
+  const visibleWorkTypeBreakdown = useMemo(
+    () => workTypeBreakdown.filter((row) => !hiddenWorkTypes.includes(row.workType)),
+    [workTypeBreakdown, hiddenWorkTypes]
+  );
 
   const totalPending = pendingBorrows.length + pendingReqs.length + pendingAudits.length + pendingFM.length;
   const totalUrgent = overdueBorrows.length + pendingAudits.length + pendingFM.length;
@@ -701,14 +740,84 @@ export default function DashboardPage() {
         {/* Breakdown by Work Type (shown when filter is 'all') */}
         {workTypeFilter === "all" && workTypeBreakdown.length > 0 && (
           <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-4">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <p className="text-xs font-bold text-gray-700 dark:text-gray-200">
                 สรุปแยกตามประเภทงาน (คลิกเพื่อกรองหน้าหลัก)
               </p>
-              <span className="text-[11px] text-gray-400">{workTypeBreakdown.length} ประเภทงาน</span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-gray-400">
+                  แสดง {visibleWorkTypeBreakdown.length}/{workTypeBreakdown.length} ประเภทงาน
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowWorkTypeCustomize((v) => !v)}
+                  className={cn(
+                    "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all",
+                    showWorkTypeCustomize || hiddenWorkTypes.length > 0
+                      ? "bg-blue-50 dark:bg-blue-950/40 text-[#1D4ED8] dark:text-blue-300 border-blue-200 dark:border-blue-800"
+                      : "bg-gray-50 dark:bg-gray-900/50 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-100"
+                  )}
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  ซ่อน/แสดง
+                </button>
+              </div>
             </div>
+
+            {showWorkTypeCustomize && (
+              <div className="mb-3 p-2.5 rounded-xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200/70 dark:border-gray-700 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                    คลิกเลือกประเภทงานที่ต้องการแสดงหรือซ่อน:
+                  </span>
+                  {hiddenWorkTypes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetVisibleWorkTypes}
+                      className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline"
+                    >
+                      แสดงทั้งหมด
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {workTypeBreakdown.map((row) => {
+                    const isHidden = hiddenWorkTypes.includes(row.workType);
+                    return (
+                      <button
+                        key={row.workType}
+                        type="button"
+                        onClick={() => toggleWorkTypeVisibility(row.workType)}
+                        className={cn(
+                          "inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all",
+                          isHidden
+                            ? "bg-white dark:bg-gray-800 text-gray-400 border-gray-200 dark:border-gray-700 line-through"
+                            : "bg-[#1D4ED8] text-white border-[#1D4ED8]"
+                        )}
+                      >
+                        {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                        {row.workType}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {visibleWorkTypeBreakdown.length === 0 ? (
+              <div className="py-6 text-center space-y-2">
+                <p className="text-xs text-gray-400">ซ่อนประเภทงานไว้ทั้งหมดแล้ว</p>
+                <button
+                  type="button"
+                  onClick={resetVisibleWorkTypes}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1D4ED8] text-white"
+                >
+                  แสดงทุกประเภทงาน
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {workTypeBreakdown.map((wt) => (
+              {visibleWorkTypeBreakdown.map((wt) => (
                 <button
                   key={wt.workType}
                   type="button"
@@ -752,6 +861,7 @@ export default function DashboardPage() {
                 </button>
               ))}
             </div>
+            )}
           </div>
         )}
       </section>

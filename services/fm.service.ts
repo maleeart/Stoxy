@@ -183,6 +183,12 @@ export async function approveFMWorkOrder(
   if (!snap.exists()) throw new Error("ไม่พบใบแจ้งงาน FM");
   const wo = snap.data() as FMWorkOrder;
 
+  const now = Timestamp.now();
+  const autoPerformer = buildAutoPerformerPatch(wo, now, {
+    id: wo.submittedBy || wo.waitingPartsBy || approverId,
+    name: wo.submittedByName || wo.waitingPartsByName || approverName || approverId,
+  });
+
   const items = customItems !== undefined ? customItems : (wo.items || []);
   if (items.length === 0) {
     // If no items, simply approve
@@ -192,8 +198,9 @@ export async function approveFMWorkOrder(
       completedWithoutItems: true,
       approvedBy: approverId,
       approvedByName: approverName || approverId,
-      approvedAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
+      approvedAt: now,
+      updatedAt: now,
+      ...autoPerformer,
     });
     notifyLine(
       `✅ อนุมัติใบงาน FM-${wo.workOrderNumber} (ไม่เบิกของ)\nเรื่อง: ${wo.title}\nอนุมัติโดย: ${approverName || approverId}\nสถานะ: เสร็จสิ้น`
@@ -220,7 +227,6 @@ export async function approveFMWorkOrder(
     }
   }
 
-  const now = Timestamp.now();
   const batch = writeBatch(db);
 
   // Update FM status and items
@@ -232,6 +238,7 @@ export async function approveFMWorkOrder(
     approvedByName: approverName || approverId,
     approvedAt: now,
     updatedAt: now,
+    ...autoPerformer,
   });
 
   // Decrement stock for each item
@@ -575,6 +582,10 @@ export async function adminUpdateFMWorkOrderStatus(
       stockReturnedBy: deleteField(),
       stockReturnedByName: deleteField(),
       updatedAt: now,
+      ...buildAutoPerformerPatch(wo, now, {
+        id: wo.submittedBy || wo.waitingPartsBy || adminId,
+        name: wo.submittedByName || wo.waitingPartsByName || adminName,
+      }),
     };
 
     if (note && note.trim()) {
@@ -623,6 +634,13 @@ export async function adminUpdateFMWorkOrderStatus(
     updateData.approvedBy = adminId;
     updateData.approvedByName = adminName;
     updateData.approvedAt = now;
+    Object.assign(
+      updateData,
+      buildAutoPerformerPatch(wo, now, {
+        id: wo.submittedBy || wo.waitingPartsBy || adminId,
+        name: wo.submittedByName || wo.waitingPartsByName || adminName,
+      })
+    );
   }
 
   if (note && note.trim()) {
