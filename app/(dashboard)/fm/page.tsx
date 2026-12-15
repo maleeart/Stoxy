@@ -24,7 +24,13 @@ import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { Timestamp } from "firebase/firestore";
-import { TECHNICIAN_TEAMS, type FMWorkOrder, type FMWorkOrderStatus } from "@/types";
+import {
+  FM_WORK_TYPE_OPTIONS,
+  isSameWorkCategory,
+  normalizeToFMWorkType,
+  type FMWorkOrder,
+  type FMWorkOrderStatus,
+} from "@/types";
 
 const statusConfig: Record<FMWorkOrderStatus, { label: string; badge: string; border: string }> = {
   pending: {
@@ -82,7 +88,7 @@ export default function FMWorkOrdersPage() {
 
   // Create Form State
   const [workOrderNumber, setWorkOrderNumber] = useState("");
-  const [workType, setWorkType] = useState<string>("ทีมช่างไฟฟ้า");
+  const [workType, setWorkType] = useState<string>("ระบบไฟฟ้า");
   const [isCustomWorkType, setIsCustomWorkType] = useState(false);
   const [customWorkTypeText, setCustomWorkTypeText] = useState("");
   const [requestDateStr, setRequestDateStr] = useState(new Date().toISOString().slice(0, 10));
@@ -118,20 +124,21 @@ export default function FMWorkOrdersPage() {
 
   useEffect(() => {
     if (stoxyUser?.technicianTeam) {
-      setWorkType(stoxyUser.technicianTeam);
-      const isPreset = (TECHNICIAN_TEAMS as readonly string[]).includes(stoxyUser.technicianTeam);
+      const normalized = normalizeToFMWorkType(stoxyUser.technicianTeam);
+      setWorkType(normalized);
+      const isPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(normalized);
       setIsCustomWorkType(!isPreset);
-      if (!isPreset) setCustomWorkTypeText(stoxyUser.technicianTeam);
+      if (!isPreset) setCustomWorkTypeText(normalized);
     }
   }, [stoxyUser?.technicianTeam]);
 
   const resetForm = () => {
-    const defaultTeam = stoxyUser?.technicianTeam || "ทีมช่างไฟฟ้า";
+    const defaultWt = normalizeToFMWorkType(stoxyUser?.technicianTeam || "ระบบไฟฟ้า");
     setWorkOrderNumber("");
-    setWorkType(defaultTeam);
-    const isPreset = (TECHNICIAN_TEAMS as readonly string[]).includes(defaultTeam);
+    setWorkType(defaultWt);
+    const isPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(defaultWt);
     setIsCustomWorkType(!isPreset);
-    setCustomWorkTypeText(!isPreset ? defaultTeam : "");
+    setCustomWorkTypeText(!isPreset ? defaultWt : "");
     setRequestDateStr(new Date().toISOString().slice(0, 10));
     setUseDateStr("");
     setRequesterName("");
@@ -207,10 +214,11 @@ export default function FMWorkOrdersPage() {
 
       if (parsed.workOrderNumber) setWorkOrderNumber(parsed.workOrderNumber);
       if (parsed.workType) {
-        setWorkType(parsed.workType);
-        const inPreset = (TECHNICIAN_TEAMS as readonly string[]).includes(parsed.workType);
+        const normalized = normalizeToFMWorkType(parsed.workType);
+        setWorkType(normalized);
+        const inPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(normalized);
         setIsCustomWorkType(!inPreset);
-        if (!inPreset) setCustomWorkTypeText(parsed.workType);
+        if (!inPreset) setCustomWorkTypeText(normalized);
       }
       if (parsed.requestDateStr) setRequestDateStr(parsed.requestDateStr);
       if (parsed.useDateStr) setUseDateStr(parsed.useDateStr);
@@ -247,10 +255,11 @@ export default function FMWorkOrdersPage() {
     const parsed = parseFMOcrText(ocrTextInput);
     if (parsed.workOrderNumber) setWorkOrderNumber(parsed.workOrderNumber);
     if (parsed.workType) {
-      setWorkType(parsed.workType);
-      const inPreset = (TECHNICIAN_TEAMS as readonly string[]).includes(parsed.workType);
+      const normalized = normalizeToFMWorkType(parsed.workType);
+      setWorkType(normalized);
+      const inPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(normalized);
       setIsCustomWorkType(!inPreset);
-      if (!inPreset) setCustomWorkTypeText(parsed.workType);
+      if (!inPreset) setCustomWorkTypeText(normalized);
     }
     if (parsed.requestDateStr) setRequestDateStr(parsed.requestDateStr);
     if (parsed.useDateStr) setUseDateStr(parsed.useDateStr);
@@ -381,13 +390,13 @@ export default function FMWorkOrdersPage() {
         w.assignedTechnicianId === stoxyUser?.uid)
   );
 
-  // Distinct work types from work orders
-  const defaultWorkTypes = Array.from(TECHNICIAN_TEAMS);
+  // Distinct work types from work orders (normalized to ระบบ...)
+  const defaultWorkTypes = Array.from(FM_WORK_TYPE_OPTIONS);
   const distinctWorkTypes = Array.from(
     new Set([
       ...defaultWorkTypes,
       ...workOrders
-        .map((w) => w.workType?.trim())
+        .map((w) => (w.workType?.trim() ? normalizeToFMWorkType(w.workType) : ""))
         .filter((t): t is string => Boolean(t)),
     ])
   );
@@ -414,8 +423,8 @@ export default function FMWorkOrdersPage() {
       // 1. Status Filter
       if (tab !== "all" && w.status !== tab) return false;
 
-      // 2. Work Type Filter
-      if (workTypeFilter !== "all" && w.workType !== workTypeFilter) return false;
+      // 2. Work Type Filter (matches ทีมช่าง... / ระบบ... / งาน... by suffix)
+      if (workTypeFilter !== "all" && !isSameWorkCategory(w.workType, workTypeFilter)) return false;
 
       // 3. Only My Tasks Filter
       if (onlyMyTasks) {
@@ -868,7 +877,7 @@ export default function FMWorkOrdersPage() {
                       </span>
                       {wo.workType && (
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
-                          {wo.workType}
+                          {normalizeToFMWorkType(wo.workType)}
                         </span>
                       )}
                       <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${cfg.badge}`}>
@@ -1184,8 +1193,8 @@ export default function FMWorkOrdersPage() {
                       }}
                       className="w-full px-3.5 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
                     >
-                      {TECHNICIAN_TEAMS.map((tm) => (
-                        <option key={tm} value={tm}>{tm}</option>
+                      {FM_WORK_TYPE_OPTIONS.map((wt) => (
+                        <option key={wt} value={wt}>{wt}</option>
                       ))}
                       <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
                     </select>
@@ -1198,7 +1207,7 @@ export default function FMWorkOrdersPage() {
                           setCustomWorkTypeText(e.target.value);
                           setWorkType(e.target.value.trim() || "อื่นๆ");
                         }}
-                        placeholder="ระบุชื่อทีม เช่น ทีมช่างอาคาร"
+                        placeholder="ระบุประเภทงาน เช่น ระบบสื่อสาร"
                         className="w-full mt-2 px-3.5 py-1.5 text-xs border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
                       />
                     )}

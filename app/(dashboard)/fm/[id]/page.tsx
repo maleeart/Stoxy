@@ -38,7 +38,13 @@ import { compressImages } from "@/lib/compress";
 import { Timestamp } from "firebase/firestore";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
-import { TECHNICIAN_TEAMS, type FMWorkOrderItem, type FMWorkOrderStatus, type InventoryItem } from "@/types";
+import {
+  FM_WORK_TYPE_OPTIONS,
+  normalizeToFMWorkType,
+  type FMWorkOrderItem,
+  type FMWorkOrderStatus,
+  type InventoryItem,
+} from "@/types";
 
 const statusConfig: Record<FMWorkOrderStatus, { label: string; badge: string; bg: string }> = {
   pending: {
@@ -540,9 +546,9 @@ export default function FMWorkOrderDetailPage() {
   const openEditModal = () => {
     if (!workOrder) return;
     setEditWorkOrderNumber(workOrder.workOrderNumber || "");
-    const currentWt = workOrder.workType || "ทีมช่างไฟฟ้า";
+    const currentWt = normalizeToFMWorkType(workOrder.workType || "ระบบไฟฟ้า");
     setEditWorkType(currentWt);
-    const inPreset = (TECHNICIAN_TEAMS as readonly string[]).includes(currentWt);
+    const inPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(currentWt);
     setEditIsCustomWorkType(!inPreset);
     setEditCustomWorkTypeText(!inPreset ? currentWt : "");
     const rDate = workOrder.requestDate ? toDate(workOrder.requestDate) : new Date();
@@ -1169,7 +1175,7 @@ export default function FMWorkOrderDetailPage() {
             {workOrder.workType && (
               <p>
                 <span className="font-semibold text-gray-700 dark:text-gray-300">ประเภทงาน:</span>{" "}
-                {workOrder.workType}
+                {normalizeToFMWorkType(workOrder.workType)}
               </p>
             )}
           </div>
@@ -3237,8 +3243,8 @@ export default function FMWorkOrderDetailPage() {
                         }}
                         className="w-full px-3 py-1.5 text-xs border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
                       >
-                        {TECHNICIAN_TEAMS.map((tm) => (
-                          <option key={tm} value={tm}>{tm}</option>
+                        {FM_WORK_TYPE_OPTIONS.map((wt) => (
+                          <option key={wt} value={wt}>{wt}</option>
                         ))}
                         <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
                       </select>
@@ -3251,7 +3257,7 @@ export default function FMWorkOrderDetailPage() {
                             setEditCustomWorkTypeText(e.target.value);
                             setEditWorkType(e.target.value.trim() || "อื่นๆ");
                           }}
-                          placeholder="ระบุชื่อทีม เช่น ทีมช่างอาคาร"
+                          placeholder="ระบุประเภทงาน เช่น ระบบสื่อสาร"
                           className="w-full mt-2 px-3 py-1 text-xs border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
                         />
                       )}
