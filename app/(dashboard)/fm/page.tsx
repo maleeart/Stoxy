@@ -7,7 +7,6 @@ import { MobileHeader } from "@/components/layout/MobileHeader";
 import {
   getFMWorkOrders,
   createFMWorkOrder,
-  clearFMWorkOrdersPerformer,
 } from "@/services/fm.service";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -360,25 +359,6 @@ export default function FMWorkOrdersPage() {
     },
     onError: (e: any) => toast.error(e.message ?? "เกิดข้อผิดพลาดในการสร้างใบงาน"),
   });
-
-  // ponytail: One-time automatic cleanup to clear old performer & department from existing work orders
-  useEffect(() => {
-    const KEY = "fm_migration_performer_cleared_v1";
-    if (typeof window === "undefined" || localStorage.getItem(KEY)) return;
-    if (!stoxyUser) return;
-
-    clearFMWorkOrdersPerformer(false)
-      .then((count) => {
-        localStorage.setItem(KEY, "true");
-        if (count > 0) {
-          qc.invalidateQueries({ queryKey: ["fm_workorders"] });
-          qc.invalidateQueries({ queryKey: ["fm_active_count"] });
-        }
-      })
-      .catch((err) => {
-        console.error("Auto clear error:", err);
-      });
-  }, [stoxyUser, qc]);
 
   const pendingReviews = workOrders.filter((w) => w.status === "pending_review");
   const pendingStaffJobs = workOrders.filter(

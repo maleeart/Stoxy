@@ -13,7 +13,7 @@ export async function POST(req: Request) {
 
   try {
     const db = getAdminDb();
-    const snap = await db.collection("fm_workorders").where("status", "==", "completed").get();
+    const snap = await db.collection("fm_workorders").get();
     const now = Timestamp.now();
 
     const targets: Array<{ id: string; payload: Record<string, any> }> = [];
@@ -21,6 +21,13 @@ export async function POST(req: Request) {
     for (const docSnap of snap.docs) {
       const data = docSnap.data() as Record<string, any>;
       if (typeof data.assignedTechnicianName === "string" && data.assignedTechnicianName.trim()) {
+        continue;
+      }
+      if (
+        data.status !== "completed" &&
+        data.status !== "pending_review" &&
+        data.status !== "waiting_parts"
+      ) {
         continue;
       }
 
