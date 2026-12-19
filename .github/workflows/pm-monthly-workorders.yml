@@ -1,0 +1,47 @@
+name: Monthly PM Work Orders Sync (Veri -> Stoxy)
+
+on:
+  schedule:
+    # Run on the 1st of every month at 08:00 ICT (01:00 UTC)
+    - cron: "0 1 1 * *"
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "Year (AD, e.g. 2026 — leave blank for current year)"
+        required: false
+        default: ""
+      month:
+        description: "Month (1-12 — leave blank for current month)"
+        required: false
+        default: ""
+
+jobs:
+  sync-monthly-pm:
+    runs-on: ubuntu-latest
+    env:
+      VERI_APP_URL: ${{ secrets.VERI_APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Trigger Veri Monthly PM -> Stoxy FM Sync
+        run: |
+          if [ -z "$VERI_APP_URL" ]; then
+            echo "VERI_APP_URL secret is not set; skipping automatic monthly PM creation."
+            exit 0
+          fi
+
+          QUERY=""
+          if [ -n "${{ github.event.inputs.year }}" ]; then
+            QUERY="year=${{ github.event.inputs.year }}"
+          fi
+          if [ -n "${{ github.event.inputs.month }}" ]; then
+            if [ -n "$QUERY" ]; then QUERY="${QUERY}&"; fi
+            QUERY="${QUERY}month=${{ github.event.inputs.month }}"
+          fi
+
+          URL="${VERI_APP_URL%/}/api/pm-to-stoxy"
+          if [ -n "$QUERY" ]; then
+            URL="${URL}?${QUERY}"
+          fi
+
+          echo "Calling $URL"
+          curl --fail --silent --show-error -X GET "$URL" -H "Authorization: Bearer $CRON_SECRET"
