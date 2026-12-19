@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERI_APP_URL: ${{ secrets.VERI_APP_URL }}
-      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      PM_SYNC_TOKEN: ${{ secrets.PM_SYNC_SECRET || secrets.CRON_SECRET }}
     steps:
       - name: Trigger Veri Monthly PM -> Stoxy FM Sync
         run: |
@@ -44,4 +44,4 @@ jobs:
           fi
 
           echo "Calling $URL"
-          curl --fail --silent --show-error -X GET "$URL" -H "Authorization: Bearer $CRON_SECRET"
+          curl --fail --silent --show-error -X GET "$URL" -H "Authorization: Bearer $PM_SYNC_TOKEN"
