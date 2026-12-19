@@ -361,14 +361,7 @@ export default function FMWorkOrdersPage() {
   });
 
   const pendingReviews = workOrders.filter((w) => w.status === "pending_review");
-  const pendingStaffJobs = workOrders.filter(
-    (w) =>
-      w.status === "pending" &&
-      (!w.assignedTechnicianId ||
-        w.assignedTechnicianId === "all" ||
-        w.assignedTechnicianId.startsWith("group:") ||
-        w.assignedTechnicianId === stoxyUser?.uid)
-  );
+  const pendingStaffJobs = workOrders.filter((w) => w.status === "pending");
 
   // Distinct work types from work orders (normalized to ระบบ...)
   const defaultWorkTypes = Array.from(FM_WORK_TYPE_OPTIONS);

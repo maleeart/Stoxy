@@ -27,15 +27,8 @@ export function useActiveFMCount(uid: string | undefined, role?: string) {
         // Admin cares about pending_review
         return orders.filter((o) => o.status === "pending_review").length;
       }
-      // Staff cares about pending execution
-      return orders.filter(
-        (o) =>
-          o.status === "pending" &&
-          (!o.assignedTechnicianId ||
-            o.assignedTechnicianId === "all" ||
-            o.assignedTechnicianId.startsWith("group:") ||
-            o.assignedTechnicianId === uid)
-      ).length;
+      // Staff cares about all pending work orders (matches /fm pending tab)
+      return orders.filter((o) => o.status === "pending").length;
     },
     enabled: !!uid,
     staleTime: 1000 * 20,
