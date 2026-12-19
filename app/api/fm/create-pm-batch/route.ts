@@ -87,7 +87,7 @@ export async function POST(req: Request) {
         workOrderNumber: woNum,
         workType: wo.workType || "PM (บำรุงรักษาเชิงป้องกัน)",
         requestDate: toTimestamp(wo.requestDateISO),
-        requesterName: wo.requesterName || "นายตวงเพชร ชัยยานนท์",
+        requesterName: wo.requesterName || "ระบบแผน PM ประจำปี (Veri)",
         requesterDepartment: wo.requesterDepartment || "หบท-ธ. กบห-ธ.",
         title,
         description: wo.description || "",
