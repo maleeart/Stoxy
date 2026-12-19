@@ -85,7 +85,7 @@ export async function POST(req: Request) {
 
       const docData: Record<string, unknown> = {
         workOrderNumber: woNum,
-        workType: wo.workType || "PM (บำรุงรักษาเชิงป้องกัน)",
+        workType: wo.workType || "ระบบไฟฟ้า",
         requestDate: toTimestamp(wo.requestDateISO),
         requesterName: wo.requesterName || "ระบบแผน PM ประจำปี (Veri)",
         requesterDepartment: wo.requesterDepartment || "หบท-ธ. กบห-ธ.",

@@ -20,6 +20,7 @@ export const FM_WORK_TYPE_OPTIONS = [
   "ระบบไฟฟ้า",
   "ระบบปรับอากาศ",
   "ระบบประปา",
+  "ระบบ PM",
   "งานทั่วไป / อื่นๆ",
 ] as const;
 export type FMWorkTypeOption = (typeof FM_WORK_TYPE_OPTIONS)[number];
@@ -28,6 +29,7 @@ export const WORK_TYPE_OPTIONS = [
   "งานไฟฟ้า",
   "งานระบบปรับอากาศ",
   "งานประปา",
+  "งานระบบ PM",
   "งานทั่วไป / อื่นๆ",
 ] as const;
 export type InventoryWorkType = (typeof WORK_TYPE_OPTIONS)[number];
@@ -44,6 +46,7 @@ export function normalizeToFMWorkType(teamOrWorkType?: string | null): string {
   if (raw.includes("ปรับอากาศ") || raw.includes("แอร์")) return "ระบบปรับอากาศ";
   if (raw.includes("ประปา")) return "ระบบประปา";
   if (raw.includes("ไฟฟ้า")) return "ระบบไฟฟ้า";
+  if (raw.toUpperCase().includes("PM") || raw.includes("บำรุงรักษาเชิงป้องกัน")) return "ระบบ PM";
   if (raw.includes("ทั่วไป") || raw.includes("อื่นๆ")) return "งานทั่วไป / อื่นๆ";
   if (raw.startsWith("ระบบ")) return raw;
   const suffix = extractWorkSuffix(raw);
@@ -56,6 +59,7 @@ export function teamToWorkType(teamOrWorkType?: string | null): string {
   if (raw.includes("ปรับอากาศ") || raw.includes("แอร์")) return "งานระบบปรับอากาศ";
   if (raw.includes("ประปา")) return "งานประปา";
   if (raw.includes("ไฟฟ้า")) return "งานไฟฟ้า";
+  if (raw.toUpperCase().includes("PM") || raw.includes("บำรุงรักษาเชิงป้องกัน")) return "งานระบบ PM";
   if (raw.includes("ทั่วไป") || raw.includes("อื่นๆ")) return "งานทั่วไป / อื่นๆ";
   const suffix = extractWorkSuffix(raw);
   return suffix ? `งาน${suffix}` : raw;
@@ -67,6 +71,7 @@ export function workTypeToTeam(workType?: string | null): string {
   if (raw.includes("ปรับอากาศ") || raw.includes("แอร์")) return "ทีมช่างปรับอากาศ";
   if (raw.includes("ประปา")) return "ทีมช่างประปา";
   if (raw.includes("ไฟฟ้า")) return "ทีมช่างไฟฟ้า";
+  if (raw.toUpperCase().includes("PM") || raw.includes("บำรุงรักษาเชิงป้องกัน")) return "ทีมช่างไฟฟ้า";
   const suffix = extractWorkSuffix(raw);
   return suffix ? `ทีมช่าง${suffix}` : raw;
 }
