@@ -362,6 +362,7 @@ export default function FMWorkOrdersPage() {
 
   const pendingReviews = workOrders.filter((w) => w.status === "pending_review");
   const pendingStaffJobs = workOrders.filter((w) => w.status === "pending");
+  const rejectedStaffJobs = workOrders.filter((w) => w.status === "rejected");
 
   // Distinct work types from work orders (normalized to ระบบ...)
   const defaultWorkTypes = Array.from(FM_WORK_TYPE_OPTIONS);
@@ -562,6 +563,31 @@ export default function FMWorkOrdersPage() {
             className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition-colors shrink-0"
           >
             ดำเนินการ
+          </button>
+        </div>
+      )}
+
+      {/* Staff rejected (needs revision) tasks banner */}
+      {!isAdmin && rejectedStaffJobs.length > 0 && (
+        <div className="bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-800 rounded-2xl p-4 mb-4 flex items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 animate-pulse">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-rose-900 dark:text-rose-200">
+                มีใบงานส่งกลับแก้ไข {rejectedStaffJobs.length} งาน
+              </p>
+              <p className="text-xs text-rose-700 dark:text-rose-400">
+                กรุณาตรวจสอบรายละเอียดและแก้ไขเพื่อส่งตรวจสอบใหม่
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setTab("rejected")}
+            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-colors shrink-0"
+          >
+            แก้ไขเลย
           </button>
         </div>
       )}
