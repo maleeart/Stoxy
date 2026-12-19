@@ -1658,6 +1658,11 @@ export default function LineSummarySettingsPage() {
                           <p className="text-[10px] text-slate-500 truncate">
                             📍 {w.location || "-"} · {formatDate(w.requestDate)}
                           </p>
+                          {w.status === "rejected" && w.rejectedReason?.trim() && (
+                            <p className="text-[10px] font-semibold text-[#BE123C] line-clamp-2">
+                              ↩️ เหตุผล: {w.rejectedReason.trim()}
+                            </p>
+                          )}
                         </div>
                       );
                     };

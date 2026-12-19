@@ -187,6 +187,19 @@ function buildOrderRows(orders: any[], isSingleWorkTypeFilter: boolean): any[] {
           wrap: true,
           maxLines: 1,
         },
+        ...(w.status === "rejected" && String(w.rejectedReason || "").trim()
+          ? [
+              {
+                type: "text",
+                text: `↩️ เหตุผล: ${String(w.rejectedReason).trim()}`,
+                size: "xxs",
+                weight: "bold",
+                color: "#BE123C",
+                wrap: true,
+                maxLines: 2,
+              },
+            ]
+          : []),
       ],
     };
   });
