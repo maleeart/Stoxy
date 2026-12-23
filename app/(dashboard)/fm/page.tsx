@@ -24,12 +24,16 @@ import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { Timestamp } from "firebase/firestore";
 import {
-  FM_WORK_TYPE_OPTIONS,
   isSameWorkCategory,
   normalizeToFMWorkType,
   type FMWorkOrder,
   type FMWorkOrderStatus,
 } from "@/types";
+import {
+  WORK_TYPES_QUERY_KEY,
+  saveConfiguredFMWorkTypes,
+  useWorkTypes,
+} from "@/hooks/useWorkTypes";
 
 const statusConfig: Record<FMWorkOrderStatus, { label: string; badge: string; border: string }> = {
   pending: {
@@ -68,6 +72,7 @@ export default function FMWorkOrdersPage() {
   const { stoxyUser, firebaseUser } = useAuth();
   const isAdmin = stoxyUser?.role === "admin" || stoxyUser?.role === "manager";
   const qc = useQueryClient();
+  const { fmWorkTypes } = useWorkTypes();
 
   type SortOption =
     | "status_date_desc"
@@ -125,17 +130,17 @@ export default function FMWorkOrdersPage() {
     if (stoxyUser?.technicianTeam) {
       const normalized = normalizeToFMWorkType(stoxyUser.technicianTeam);
       setWorkType(normalized);
-      const isPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(normalized);
+      const isPreset = fmWorkTypes.includes(normalized);
       setIsCustomWorkType(!isPreset);
       if (!isPreset) setCustomWorkTypeText(normalized);
     }
-  }, [stoxyUser?.technicianTeam]);
+  }, [stoxyUser?.technicianTeam, fmWorkTypes]);
 
   const resetForm = () => {
     const defaultWt = normalizeToFMWorkType(stoxyUser?.technicianTeam || "ระบบไฟฟ้า");
     setWorkOrderNumber("");
     setWorkType(defaultWt);
-    const isPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(defaultWt);
+    const isPreset = fmWorkTypes.includes(defaultWt);
     setIsCustomWorkType(!isPreset);
     setCustomWorkTypeText(!isPreset ? defaultWt : "");
     setRequestDateStr(new Date().toISOString().slice(0, 10));
@@ -215,7 +220,7 @@ export default function FMWorkOrdersPage() {
       if (parsed.workType) {
         const normalized = normalizeToFMWorkType(parsed.workType);
         setWorkType(normalized);
-        const inPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(normalized);
+        const inPreset = fmWorkTypes.includes(normalized);
         setIsCustomWorkType(!inPreset);
         if (!inPreset) setCustomWorkTypeText(normalized);
       }
@@ -256,7 +261,7 @@ export default function FMWorkOrdersPage() {
     if (parsed.workType) {
       const normalized = normalizeToFMWorkType(parsed.workType);
       setWorkType(normalized);
-      const inPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(normalized);
+      const inPreset = fmWorkTypes.includes(normalized);
       setIsCustomWorkType(!inPreset);
       if (!inPreset) setCustomWorkTypeText(normalized);
     }
@@ -365,7 +370,7 @@ export default function FMWorkOrdersPage() {
   const rejectedStaffJobs = workOrders.filter((w) => w.status === "rejected");
 
   // Distinct work types from work orders (normalized to ระบบ...)
-  const defaultWorkTypes = Array.from(FM_WORK_TYPE_OPTIONS);
+  const defaultWorkTypes = fmWorkTypes;
   const distinctWorkTypes = Array.from(
     new Set([
       ...defaultWorkTypes,
@@ -1192,23 +1197,48 @@ export default function FMWorkOrdersPage() {
                       }}
                       className="w-full px-3.5 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
                     >
-                      {FM_WORK_TYPE_OPTIONS.map((wt) => (
+                      {fmWorkTypes.map((wt) => (
                         <option key={wt} value={wt}>{wt}</option>
                       ))}
                       <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
                     </select>
 
                     {isCustomWorkType && (
-                      <input
-                        type="text"
-                        value={customWorkTypeText}
-                        onChange={(e) => {
-                          setCustomWorkTypeText(e.target.value);
-                          setWorkType(e.target.value.trim() || "อื่นๆ");
-                        }}
-                        placeholder="ระบุประเภทงาน เช่น ระบบสื่อสาร"
-                        className="w-full mt-2 px-3.5 py-1.5 text-xs border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
-                      />
+                      <div className="mt-2 space-y-1.5">
+                        <input
+                          type="text"
+                          value={customWorkTypeText}
+                          onChange={(e) => {
+                            setCustomWorkTypeText(e.target.value);
+                            setWorkType(e.target.value.trim() || "อื่นๆ");
+                          }}
+                          placeholder="ระบุประเภทงาน เช่น ระบบสื่อสาร"
+                          className="w-full px-3.5 py-1.5 text-xs border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
+                        />
+                        {isAdmin &&
+                          customWorkTypeText.trim() &&
+                          !fmWorkTypes.some((wt) => isSameWorkCategory(wt, customWorkTypeText)) && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const normalized = normalizeToFMWorkType(customWorkTypeText);
+                                try {
+                                  await saveConfiguredFMWorkTypes([...fmWorkTypes, normalized]);
+                                  await qc.invalidateQueries({ queryKey: WORK_TYPES_QUERY_KEY });
+                                  setWorkType(normalized);
+                                  setIsCustomWorkType(false);
+                                  setCustomWorkTypeText("");
+                                  toast.success(`บันทึก "${normalized}" เป็นประเภทงานถาวรแล้ว`);
+                                } catch {
+                                  toast.error("บันทึกประเภทงานไม่สำเร็จ");
+                                }
+                              }}
+                              className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline"
+                            >
+                              + บันทึก &ldquo;{normalizeToFMWorkType(customWorkTypeText)}&rdquo; เป็นประเภทงานถาวร
+                            </button>
+                          )}
+                      </div>
                     )}
                   </div>
                 </div>

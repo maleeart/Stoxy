@@ -5,10 +5,11 @@ import { AppShell } from "@/components/layout/AppShell";
 import { useAuth } from "@/hooks/useAuth";
 import {
   MapPin, Camera, Tag, RefreshCw, UserCheck, Wrench,
-  History, Scale, Hash, Binary, Bell,
+  History, Scale, Hash, Binary, Bell, Layers,
 } from "lucide-react";
 
 const REF_ITEMS = [
+  { href: "/settings/work-types", icon: <Layers className="w-4 h-4" />, label: "ประเภทงาน (FM & คลัง)", desc: "เพิ่ม/ลบประเภทงาน ระบบ... สำหรับใบงาน FM และเชื่อมคลังอุปกรณ์", color: "bg-blue-50 text-blue-500" },
   { href: "/settings/locations", icon: <MapPin className="w-4 h-4" />, label: "สถานที่จัดเก็บ", desc: "จัดการรายการสถานที่สำหรับเลือกตอนเพิ่มอุปกรณ์", color: "bg-blue-50 text-blue-500" },
   { href: "/settings/units",     icon: <Scale className="w-4 h-4" />,  label: "หน่วยนับ",        desc: "จัดการหน่วยนับ เช่น อัน ชุด ม้วน สำหรับ dropdown", color: "bg-blue-50 text-blue-500" },
   { href: "/settings/prefixes",  icon: <Hash className="w-4 h-4" />,   label: "รหัสอุปกรณ์",    desc: "แก้ไขรหัสนำหน้าแต่ละหมวดหมู่ เช่น MTR-001", color: "bg-blue-50 text-blue-500" },

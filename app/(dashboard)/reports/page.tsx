@@ -19,10 +19,12 @@ import {
 } from "@/lib/export";
 import { FileText, FileSpreadsheet, Package, ArrowLeftRight, Activity, PackageOpen, ShieldCheck, Wrench, Filter } from "lucide-react";
 import { motion } from "framer-motion";
-import { WORK_TYPE_OPTIONS, getItemWorkType, teamToWorkType } from "@/types";
+import { getItemWorkType, teamToWorkType } from "@/types";
+import { useWorkTypes } from "@/hooks/useWorkTypes";
 import { cn } from "@/lib/utils";
 
 export default function ReportsPage() {
+  const { inventoryWorkTypes } = useWorkTypes();
   const { data: items = [] } = useInventoryItems();
   const { data: borrows = [] } = useQuery({
     queryKey: ["borrow_records"],
@@ -348,7 +350,7 @@ export default function ReportsPage() {
           >
             ทั้งหมด
           </button>
-          {WORK_TYPE_OPTIONS.map((wt) => (
+          {inventoryWorkTypes.map((wt) => (
             <button
               key={wt}
               type="button"

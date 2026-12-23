@@ -27,7 +27,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatDate, toDate } from "@/lib/utils";
-import { WORK_TYPE_OPTIONS, teamToWorkType, type FMWorkOrderStatus } from "@/types";
+import { teamToWorkType, type FMWorkOrderStatus } from "@/types";
+import { useWorkTypes } from "@/hooks/useWorkTypes";
 import {
   DEFAULT_LINE_SUMMARY_SETTINGS,
   FM_STATUS_OPTIONS,
@@ -46,6 +47,7 @@ export default function LineSummarySettingsPage() {
   const { firebaseUser, stoxyUser } = useAuth();
   const router = useRouter();
   const isAdmin = stoxyUser?.role === "admin" || stoxyUser?.role === "manager";
+  const { inventoryWorkTypes } = useWorkTypes();
 
   const [settings, setSettings] = useState<LineSummarySettings>(DEFAULT_LINE_SUMMARY_SETTINGS);
   const [groups, setGroups] = useState<LineGroupConfig[]>([]);
@@ -715,7 +717,7 @@ export default function LineSummarySettingsPage() {
                                 >
                                   ทุกประเภทงาน
                                 </button>
-                                {WORK_TYPE_OPTIONS.map((wt) => {
+                                {inventoryWorkTypes.map((wt) => {
                                   const active = group.workTypesFilter?.includes(wt);
                                   return (
                                     <button

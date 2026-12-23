@@ -16,7 +16,8 @@ import { getLocations, addLocation } from "@/services/locations.service";
 import { compressImages } from "@/lib/compress";
 import { adjustStock } from "@/services/inventory.service";
 import { generateItemCode } from "@/lib/utils";
-import { WORK_TYPE_OPTIONS, getItemWorkType } from "@/types";
+import { getItemWorkType } from "@/types";
+import { useWorkTypes } from "@/hooks/useWorkTypes";
 
 const CATEGORY_LABEL: Record<string, string> = {
   meter: "มิเตอร์และเครื่องวัด",
@@ -55,6 +56,7 @@ const schema = z.object({
 type FormData = z.infer<typeof schema>;
 
 export default function EditItemPage({ params }: { params: Promise<{ id: string }> }) {
+  const { inventoryWorkTypes } = useWorkTypes();
   const { id } = use(params);
   const router = useRouter();
   const { stoxyUser } = useAuth();
@@ -249,7 +251,10 @@ export default function EditItemPage({ params }: { params: Promise<{ id: string 
               <div>
                 <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">ประเภทงาน / ระบบ *</label>
                 <select {...register("workType")} className="input-field">
-                  {WORK_TYPE_OPTIONS.map((wt) => (
+                  {(item?.workType && !inventoryWorkTypes.includes(getItemWorkType(item))
+                    ? [...inventoryWorkTypes, getItemWorkType(item)]
+                    : inventoryWorkTypes
+                  ).map((wt) => (
                     <option key={wt} value={wt}>{wt}</option>
                   ))}
                 </select>

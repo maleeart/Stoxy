@@ -14,7 +14,8 @@ import { getLocations, addLocation } from "@/services/locations.service";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { compressImages } from "@/lib/compress";
-import { WORK_TYPE_OPTIONS, teamToWorkType } from "@/types";
+import { teamToWorkType } from "@/types";
+import { useWorkTypes } from "@/hooks/useWorkTypes";
 
 const DEFAULT_UNITS = ["อัน", "ชุด", "ตัว", "ม้วน", "เส้น", "แผ่น", "กล่อง", "ถุง", "คู่", "ชิ้น", "ขวด"];
 
@@ -70,6 +71,7 @@ const DEFAULT_VALUES = {
 };
 
 export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
+  const { inventoryWorkTypes } = useWorkTypes();
   const { stoxyUser } = useAuth();
   const [activeTab, setActiveTab] = useState("basic");
   const createItem = useCreateInventoryItem();
@@ -329,7 +331,7 @@ export function AddItemDialog({ open, onClose }: AddItemDialogProps) {
                           ประเภทงาน / ระบบ *
                         </label>
                         <select {...register("workType")} className="input-field">
-                          {WORK_TYPE_OPTIONS.map((wt) => (
+                          {inventoryWorkTypes.map((wt) => (
                             <option key={wt} value={wt}>{wt}</option>
                           ))}
                         </select>

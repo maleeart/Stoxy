@@ -28,7 +28,8 @@ import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useHasActiveAudit } from "@/hooks/useMyAuditSessions";
-import { WORK_TYPE_OPTIONS, getItemWorkType, teamToWorkType, type StockMovement } from "@/types";
+import { getItemWorkType, teamToWorkType, type StockMovement } from "@/types";
+import { useWorkTypes } from "@/hooks/useWorkTypes";
 
 const movementTypeLabel: Record<string, string> = {
   borrow: "ยืม", return: "คืน",
@@ -349,6 +350,7 @@ export default function DashboardPage() {
 
   const [chartDays, setChartDays] = useState<7 | 30>(7);
   const [workTypeFilter, setWorkTypeFilter] = useState<string>("all");
+  const { inventoryWorkTypes } = useWorkTypes();
   const [hiddenWorkTypes, setHiddenWorkTypes] = useState<string[]>([]);
   const [showWorkTypeCustomize, setShowWorkTypeCustomize] = useState(false);
 
@@ -418,11 +420,11 @@ export default function DashboardPage() {
   }, [items]);
 
   const availableWorkTypes = useMemo(() => {
-    const set = new Set<string>(WORK_TYPE_OPTIONS);
+    const set = new Set<string>(inventoryWorkTypes);
     for (const item of items) set.add(getItemWorkType(item));
     for (const fm of fmWorkOrders) set.add(teamToWorkType(fm.workType));
     return Array.from(set);
-  }, [items, fmWorkOrders]);
+  }, [inventoryWorkTypes, items, fmWorkOrders]);
 
   const filteredItems = useMemo(() => {
     if (workTypeFilter === "all") return items;

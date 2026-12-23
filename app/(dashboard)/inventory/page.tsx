@@ -32,7 +32,8 @@ import { toast } from "sonner";
 import { AnimatePresence } from "framer-motion";
 import { formatDate, cn } from "@/lib/utils";
 import type { InventoryItem, ItemStatus } from "@/types";
-import { WORK_TYPE_OPTIONS, getItemWorkType } from "@/types";
+import { getItemWorkType } from "@/types";
+import { useWorkTypes } from "@/hooks/useWorkTypes";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { AddItemDialog } from "@/components/inventory/AddItemDialog";
@@ -72,6 +73,7 @@ function getWorkTypeBadgeClass(workType: string): string {
 }
 
 export default function InventoryPage() {
+  const { inventoryWorkTypes } = useWorkTypes();
   const { stoxyUser } = useAuth();
   const router = useRouter();
   const isAdmin = stoxyUser?.role === "admin" || stoxyUser?.role === "manager";
@@ -376,7 +378,7 @@ export default function InventoryPage() {
               )}
             >
               <option value="all">ประเภทงาน: ทั้งหมด</option>
-              {WORK_TYPE_OPTIONS.map((wt) => (
+              {inventoryWorkTypes.map((wt) => (
                 <option key={wt} value={wt}>{wt}</option>
               ))}
             </select>

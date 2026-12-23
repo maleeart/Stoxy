@@ -39,12 +39,12 @@ import { Timestamp } from "firebase/firestore";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  FM_WORK_TYPE_OPTIONS,
   normalizeToFMWorkType,
   type FMWorkOrderItem,
   type FMWorkOrderStatus,
   type InventoryItem,
 } from "@/types";
+import { useWorkTypes } from "@/hooks/useWorkTypes";
 
 const statusConfig: Record<FMWorkOrderStatus, { label: string; badge: string; bg: string }> = {
   pending: {
@@ -86,6 +86,7 @@ export default function FMWorkOrderDetailPage() {
   const { stoxyUser } = useAuth();
   const isAdmin = stoxyUser?.role === "admin" || stoxyUser?.role === "manager";
   const qc = useQueryClient();
+  const { fmWorkTypes } = useWorkTypes();
 
   const { data: workOrder, isLoading } = useQuery({
     queryKey: ["fm_workorder", id],
@@ -548,7 +549,7 @@ export default function FMWorkOrderDetailPage() {
     setEditWorkOrderNumber(workOrder.workOrderNumber || "");
     const currentWt = normalizeToFMWorkType(workOrder.workType || "ระบบไฟฟ้า");
     setEditWorkType(currentWt);
-    const inPreset = (FM_WORK_TYPE_OPTIONS as readonly string[]).includes(currentWt);
+    const inPreset = fmWorkTypes.includes(currentWt);
     setEditIsCustomWorkType(!inPreset);
     setEditCustomWorkTypeText(!inPreset ? currentWt : "");
     const rDate = workOrder.requestDate ? toDate(workOrder.requestDate) : new Date();
@@ -3243,7 +3244,7 @@ export default function FMWorkOrderDetailPage() {
                         }}
                         className="w-full px-3 py-1.5 text-xs border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20"
                       >
-                        {FM_WORK_TYPE_OPTIONS.map((wt) => (
+                        {fmWorkTypes.map((wt) => (
                           <option key={wt} value={wt}>{wt}</option>
                         ))}
                         <option value="อื่นๆ">อื่นๆ (กรอกเอง)</option>
