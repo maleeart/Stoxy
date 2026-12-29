@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getFMWorkOrders, getFMWorkOrder } from "@/services/fm.service";
+import { getActiveFMWorkOrders, getFMWorkOrders, getFMWorkOrder } from "@/services/fm.service";
 
 export function useFMWorkOrders() {
   return useQuery({
@@ -21,7 +21,7 @@ export function useActiveFMCount(uid: string | undefined, role?: string) {
   return useQuery({
     queryKey: ["fm_active_count", uid, role],
     queryFn: async () => {
-      const orders = await getFMWorkOrders();
+      const orders = await getActiveFMWorkOrders();
       const isAdmin = role === "admin" || role === "manager" || role === "supervisor";
       if (isAdmin) {
         // Admin cares about pending_review

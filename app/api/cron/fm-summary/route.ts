@@ -252,7 +252,25 @@ async function handleSummary(req: Request) {
     }
   }
 
-  const woSnap = await db.collection("fm_workorders").get();
+  const statusesForMode =
+    mode === "morning"
+      ? settings.morningStatuses?.length
+        ? settings.morningStatuses
+        : ["pending"]
+      : settings.eveningStatuses?.length
+      ? settings.eveningStatuses
+      : ["pending", "waiting_parts", "pending_review"];
+  const needCompleted =
+    mode === "evening" ||
+    statusesForMode.includes("completed") ||
+    statusesForMode.includes("cancelled");
+
+  const woSnap = needCompleted
+    ? await db.collection("fm_workorders").get()
+    : await db
+        .collection("fm_workorders")
+        .where("status", "in", ["pending", "waiting_parts", "pending_review", "rejected"])
+        .get();
   const allWorkOrders = woSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
 
   const pushResults = await Promise.all(

@@ -3,7 +3,7 @@ import { getRequisitions } from "@/services/requisition.service";
 import { getBorrowRecords } from "@/services/borrow.service";
 import { getAuditSessions } from "@/services/audit.service";
 import { getPendingCount as getAccessRequestCount } from "@/services/accessRequest.service";
-import { getFMWorkOrders } from "@/services/fm.service";
+import { getActiveFMWorkOrders } from "@/services/fm.service";
 import { useInventoryItems } from "./useInventory";
 import { useMemo } from "react";
 import { isOverdue } from "@/lib/utils";
@@ -36,8 +36,8 @@ export function usePendingCount() {
   });
 
   const { data: fmWorkOrders = [] } = useQuery({
-    queryKey: ["fm_workorders"],
-    queryFn: getFMWorkOrders,
+    queryKey: ["fm_workorders", "active"],
+    queryFn: getActiveFMWorkOrders,
     staleTime: 1000 * 60,
   });
 

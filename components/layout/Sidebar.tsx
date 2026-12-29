@@ -22,6 +22,7 @@ import {
   Undo2,
   QrCode,
   Wrench,
+  TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
@@ -62,6 +63,7 @@ const navItems: NavItem[] = [
   { label: "ประวัติ",     href: "/movements",    icon: History,         section: "ดำเนินการ" },
   { label: "ตรวจนับ",     href: "/audit",        icon: ShieldCheck,     section: "ดำเนินการ",               supervisorHidden: true },
   // System
+  { label: "KPI สรุปผล",  href: "/kpi",          icon: TrendingUp,      section: "ระบบ", adminOnly: true },
   { label: "รายงาน",      href: "/reports",      icon: FileBarChart,    section: "ระบบ", adminOnly: true },
   { label: "แจ้งเตือน",  href: "/notifications",icon: Bell,            section: "ระบบ", adminOnly: true },
   { label: "ผู้ใช้งาน",  href: "/users",        icon: Users,           section: "ระบบ", adminOnly: true, supervisorHidden: true },

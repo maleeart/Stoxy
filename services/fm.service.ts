@@ -7,8 +7,7 @@ import {
   updateDoc,
   deleteDoc,
   query,
-  orderBy,
-  limit,
+  where,
   Timestamp,
   writeBatch,
   increment,
@@ -21,10 +20,54 @@ import type { FMWorkOrder, FMWorkOrderItem, FMWorkOrderStatus, InventoryItem } f
 
 const COL = "fm_workorders";
 
-export async function getFMWorkOrders(): Promise<FMWorkOrder[]> {
-  const q = query(collection(db, COL), orderBy("createdAt", "desc"), limit(500));
+const ACTIVE_FM_STATUSES: FMWorkOrderStatus[] = [
+  "pending",
+  "waiting_parts",
+  "pending_review",
+  "rejected",
+];
+const COMPLETED_FM_STATUSES: FMWorkOrderStatus[] = ["completed", "cancelled"];
+
+function toMs(ts: any): number {
+  if (!ts) return 0;
+  if (typeof ts.toDate === "function") {
+    try {
+      return ts.toDate().getTime();
+    } catch {
+      return 0;
+    }
+  }
+  if (ts._seconds != null) return ts._seconds * 1000;
+  const d = new Date(ts);
+  return isNaN(d.getTime()) ? 0 : d.getTime();
+}
+
+export async function getActiveFMWorkOrders(): Promise<FMWorkOrder[]> {
+  const q = query(collection(db, COL), where("status", "in", ACTIVE_FM_STATUSES));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as FMWorkOrder));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as FMWorkOrder))
+    .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+}
+
+export async function getCompletedFMWorkOrders(): Promise<FMWorkOrder[]> {
+  const q = query(collection(db, COL), where("status", "in", COMPLETED_FM_STATUSES));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as FMWorkOrder))
+    .sort(
+      (a, b) =>
+        toMs((b as any).completedAt || b.approvedAt || b.updatedAt || b.createdAt) -
+        toMs((a as any).completedAt || a.approvedAt || a.updatedAt || a.createdAt)
+    );
+}
+
+export async function getFMWorkOrders(): Promise<FMWorkOrder[]> {
+  const [active, completed] = await Promise.all([
+    getActiveFMWorkOrders(),
+    getCompletedFMWorkOrders(),
+  ]);
+  return [...active, ...completed].sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
 }
 
 export async function getFMWorkOrder(id: string): Promise<FMWorkOrder | null> {

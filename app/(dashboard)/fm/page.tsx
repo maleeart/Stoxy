@@ -5,7 +5,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import {
-  getFMWorkOrders,
+  getActiveFMWorkOrders,
+  getCompletedFMWorkOrders,
   createFMWorkOrder,
 } from "@/services/fm.service";
 import { useAuth } from "@/hooks/useAuth";
@@ -87,6 +88,8 @@ export default function FMWorkOrdersPage() {
   const [sortBy, setSortBy] = useState<SortOption>("status_date_desc");
   const [workTypeFilter, setWorkTypeFilter] = useState<string>("all");
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
+  const [completedYear, setCompletedYear] = useState<number | "all">(() => new Date().getFullYear());
+  const [completedMonth, setCompletedMonth] = useState<number | "all">(() => new Date().getMonth() + 1);
   const [backfillingPerformer, setBackfillingPerformer] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
@@ -121,10 +124,18 @@ export default function FMWorkOrdersPage() {
     stoxyUser?.displayName || stoxyUser?.nickname || stoxyUser?.email || "ผู้ใช้งานระบบ";
   const currentUserDepartment = stoxyUser?.department || "";
 
-  const { data: workOrders = [], isLoading } = useQuery({
-    queryKey: ["fm_workorders"],
-    queryFn: getFMWorkOrders,
+  const { data: activeOrders = [], isLoading: loadingActive } = useQuery({
+    queryKey: ["fm_workorders", "active"],
+    queryFn: getActiveFMWorkOrders,
   });
+
+  const { data: completedOrders = [], isLoading: loadingCompleted } = useQuery({
+    queryKey: ["fm_workorders", "completed"],
+    queryFn: getCompletedFMWorkOrders,
+  });
+
+  const workOrders = [...activeOrders, ...completedOrders];
+  const isLoading = loadingActive || ((tab === "completed" || tab === "cancelled" || tab === "all") && loadingCompleted);
 
   useEffect(() => {
     if (stoxyUser?.technicianTeam) {
@@ -401,6 +412,16 @@ export default function FMWorkOrdersPage() {
     .filter((w) => {
       // 1. Status Filter
       if (tab !== "all" && w.status !== tab) return false;
+
+      // 1b. Month/Year Filter for completed & cancelled tabs
+      if (tab === "completed" || tab === "cancelled") {
+        const ms = getStatusActionDate(w);
+        if (ms > 0) {
+          const d = new Date(ms);
+          if (completedYear !== "all" && d.getFullYear() !== completedYear) return false;
+          if (completedMonth !== "all" && d.getMonth() + 1 !== completedMonth) return false;
+        }
+      }
 
       // 2. Work Type Filter (matches ทีมช่าง... / ระบบ... / งาน... by suffix)
       if (workTypeFilter !== "all" && !isSameWorkCategory(w.workType, workTypeFilter)) return false;
@@ -781,6 +802,60 @@ export default function FMWorkOrdersPage() {
             </button>
           )}
         </div>
+
+        {(tab === "completed" || tab === "cancelled") && (
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 text-xs">
+            <span className="font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5" /> กรองตามเดือน/ปี:
+            </span>
+            <select
+              value={completedMonth}
+              onChange={(e) =>
+                setCompletedMonth(e.target.value === "all" ? "all" : Number(e.target.value))
+              }
+              className="px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-700 bg-white dark:bg-gray-800 text-xs font-semibold text-gray-800 dark:text-gray-100"
+            >
+              <option value="all">ทุกเดือน</option>
+              {[
+                "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+                "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+              ].map((mLabel, idx) => (
+                <option key={idx + 1} value={idx + 1}>
+                  {mLabel}
+                </option>
+              ))}
+            </select>
+            <select
+              value={completedYear}
+              onChange={(e) =>
+                setCompletedYear(e.target.value === "all" ? "all" : Number(e.target.value))
+              }
+              className="px-2.5 py-1 rounded-lg border border-emerald-200 dark:border-emerald-700 bg-white dark:bg-gray-800 text-xs font-semibold text-gray-800 dark:text-gray-100"
+            >
+              <option value="all">ทุกปี</option>
+              {Array.from(
+                new Set([
+                  new Date().getFullYear(),
+                  new Date().getFullYear() - 1,
+                  ...completedOrders
+                    .map((o) => {
+                      const ms = getStatusActionDate(o);
+                      return ms > 0 ? new Date(ms).getFullYear() : new Date().getFullYear();
+                    }),
+                ])
+              )
+                .sort((a, b) => b - a)
+                .map((y) => (
+                  <option key={y} value={y}>
+                    พ.ศ. {y + 543}
+                  </option>
+                ))}
+            </select>
+            <span className="text-[11px] text-emerald-700 dark:text-emerald-300 ml-auto">
+              แสดง <strong>{filteredOrders.length}</strong> รายการ
+            </span>
+          </div>
+        )}
 
         {missingPerformerCompletedCount > 0 && (
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs">

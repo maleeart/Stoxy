@@ -1,19 +1,62 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { useInventoryItems } from "@/hooks/useInventory";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  getActiveFMWorkOrders,
+  setFMWorkOrderWaitingParts,
+  resumeFMWorkOrderToPending,
+} from "@/services/fm.service";
+import { normalizeToFMWorkType } from "@/types";
 import {
   ShoppingCart, AlertTriangle, FileSpreadsheet, FileText,
   Package, Tag, MapPin, Building2, X, ZoomIn,
+  Wrench, CheckCircle2, Edit3, ExternalLink, Clock, Loader2,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { cn } from "@/lib/utils";
+import { cn, formatDate, toDate } from "@/lib/utils";
 import { exportPurchasePDF, exportPurchaseExcel } from "@/lib/export";
+import { toast } from "sonner";
 
 export default function PurchasePage() {
+  const { stoxyUser } = useAuth();
+  const qc = useQueryClient();
   const { data: items = [], isLoading } = useInventoryItems();
+  const { data: activeFMOrders = [], isLoading: loadingFM } = useQuery({
+    queryKey: ["fm_workorders", "active"],
+    queryFn: getActiveFMWorkOrders,
+    staleTime: 1000 * 30,
+  });
+
+  const [activeTab, setActiveTab] = useState<"stock" | "fm">("stock");
   const [viewImage, setViewImage] = useState<string | null>(null);
+  const [editingFmId, setEditingFmId] = useState<string | null>(null);
+  const [editRep, setEditRep] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [savingFmId, setSavingFmId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const p = new URLSearchParams(window.location.search).get("tab");
+      if (p === "fm") setActiveTab("fm");
+    }
+  }, []);
+
+  const waitingPartsOrders = useMemo(
+    () =>
+      activeFMOrders
+        .filter((w) => w.status === "waiting_parts")
+        .sort((a, b) => {
+          const ma = toDate(a.waitingPartsAt || a.updatedAt || a.createdAt)?.getTime() ?? 0;
+          const mb = toDate(b.waitingPartsAt || b.updatedAt || b.createdAt)?.getTime() ?? 0;
+          return ma - mb;
+        }),
+    [activeFMOrders]
+  );
 
   const lowStock = useMemo(
     () =>
@@ -35,7 +78,7 @@ export default function PurchasePage() {
           </p>
         </div>
 
-        {lowStock.length > 0 && (
+        {activeTab === "stock" && lowStock.length > 0 && (
           <div className="flex items-center gap-2">
             <button
               onClick={() => exportPurchasePDF(lowStock)}
@@ -55,7 +98,251 @@ export default function PurchasePage() {
         )}
       </div>
 
+      {/* 2-Tab Switcher: Low Stock vs FM Waiting Parts (REP) */}
+      <div className="flex flex-wrap gap-2 mb-5">
+        <button
+          type="button"
+          onClick={() => setActiveTab("stock")}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition-all",
+            activeTab === "stock"
+              ? "bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm"
+              : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50"
+          )}
+        >
+          <ShoppingCart className="w-3.5 h-3.5" />
+          สต็อกต่ำกว่าเกณฑ์
+          <span
+            className={cn(
+              "px-1.5 py-0.5 rounded-full text-[10px]",
+              activeTab === "stock" ? "bg-white/20 text-white" : "bg-red-100 text-red-700"
+            )}
+          >
+            {lowStock.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("fm")}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition-all",
+            activeTab === "fm"
+              ? "bg-orange-600 text-white border-orange-600 shadow-sm"
+              : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50"
+          )}
+        >
+          <Wrench className="w-3.5 h-3.5" />
+          รอจัดซื้อจากใบงาน FM (REP)
+          <span
+            className={cn(
+              "px-1.5 py-0.5 rounded-full text-[10px]",
+              activeTab === "fm" ? "bg-white/20 text-white" : "bg-orange-100 text-orange-700"
+            )}
+          >
+            {waitingPartsOrders.length}
+          </span>
+        </button>
+      </div>
+
+      {/* FM Waiting Parts / REP Tab */}
+      {activeTab === "fm" && (
+        <div className="space-y-3 mb-6">
+          {loadingFM ? (
+            Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="h-28 bg-gray-100 dark:bg-gray-800 rounded-2xl animate-pulse" />
+            ))
+          ) : waitingPartsOrders.length === 0 ? (
+            <div className="text-center py-20 bg-white dark:bg-gray-900 rounded-2xl border border-gray-100 dark:border-gray-800 shadow-sm">
+              <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2" />
+              <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
+                ไม่มีใบงาน FM ที่รอจัดซื้อ / รอของในขณะนี้
+              </p>
+            </div>
+          ) : (
+            waitingPartsOrders.map((wo) => {
+              const waitingDate = toDate(wo.waitingPartsAt || wo.updatedAt || wo.createdAt);
+              const waitingDays = waitingDate
+                ? Math.max(0, Math.floor((Date.now() - waitingDate.getTime()) / 86400000))
+                : 0;
+              const isEditing = editingFmId === wo.id;
+              const isSaving = savingFmId === wo.id;
+
+              return (
+                <div
+                  key={wo.id}
+                  className="bg-white dark:bg-gray-900 rounded-2xl border border-orange-200 dark:border-orange-900/50 p-4 shadow-sm space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-[#1D4ED8] bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded">
+                          FM-{wo.workOrderNumber}
+                        </span>
+                        {wo.workType && (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                            {normalizeToFMWorkType(wo.workType)}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            "text-[11px] font-bold px-2 py-0.5 rounded",
+                            wo.repDocNumber
+                              ? "bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300"
+                              : "bg-gray-100 dark:bg-gray-800 text-gray-500"
+                          )}
+                        >
+                          {wo.repDocNumber || "ยังไม่ระบุเลข REP"}
+                        </span>
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full",
+                            waitingDays >= 7
+                              ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                              : "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                          )}
+                        >
+                          <Clock className="w-3 h-3" />
+                          รอ {waitingDays} วัน
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-gray-900 dark:text-white text-sm sm:text-base">
+                        {wo.title}
+                      </h3>
+                      {wo.waitingPartsReason && (
+                        <p className="text-xs text-orange-700 dark:text-orange-300">
+                          รายละเอียดรอของ: {wo.waitingPartsReason}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                        📍 {wo.location || "-"} · ผู้ดำเนินการ:{" "}
+                        {wo.assignedTechnicianName || wo.waitingPartsByName || "-"}
+                        {waitingDate ? ` · แจ้งรอเมื่อ ${formatDate(waitingDate)}` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  {isEditing ? (
+                    <div className="p-3 rounded-xl bg-orange-50/70 dark:bg-orange-950/20 border border-orange-200 dark:border-orange-800 space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={editRep}
+                          onChange={(e) => setEditRep(e.target.value)}
+                          placeholder="เลขที่ REP (เช่น REP-690012)"
+                          className="input-field text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={editReason}
+                          onChange={(e) => setEditReason(e.target.value)}
+                          placeholder="หมายเหตุ / อะไหล่ที่รอ..."
+                          className="input-field text-xs"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setEditingFmId(null)}
+                          className="px-3 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg"
+                        >
+                          ยกเลิก
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={async () => {
+                            setSavingFmId(wo.id);
+                            try {
+                              await setFMWorkOrderWaitingParts(
+                                wo.id,
+                                stoxyUser?.uid ?? "",
+                                stoxyUser?.displayName || stoxyUser?.nickname || "ผู้ดูแลระบบ",
+                                editReason.trim() || undefined,
+                                editRep.trim() || undefined,
+                                stoxyUser?.department
+                              );
+                              await qc.invalidateQueries({ queryKey: ["fm_workorders"] });
+                              setEditingFmId(null);
+                              toast.success("อัปเดตเลข REP และหมายเหตุแล้ว");
+                            } catch {
+                              toast.error("อัปเดตไม่สำเร็จ");
+                            } finally {
+                              setSavingFmId(null);
+                            }
+                          }}
+                          className="px-3 py-1.5 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white rounded-lg disabled:opacity-50 flex items-center gap-1"
+                        >
+                          {isSaving && <Loader2 className="w-3 h-3 animate-spin" />}
+                          บันทึก
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFmId(wo.id);
+                          setEditRep(wo.repDocNumber || "");
+                          setEditReason(wo.waitingPartsReason || "");
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl transition-colors"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        แก้ไขเลข REP / หมายเหตุ
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              `ยืนยันว่าของสำหรับใบงาน FM-${wo.workOrderNumber} มาแล้ว และเปลี่ยนสถานะกลับเป็น "รอดำเนินการ"?`
+                            )
+                          ) {
+                            return;
+                          }
+                          setSavingFmId(wo.id);
+                          try {
+                            await resumeFMWorkOrderToPending(wo.id);
+                            await qc.invalidateQueries({ queryKey: ["fm_workorders"] });
+                            await qc.invalidateQueries({ queryKey: ["fm_active_count"] });
+                            toast.success(`เปลี่ยนสถานะ FM-${wo.workOrderNumber} กลับเป็น "รอดำเนินการ" แล้ว`);
+                          } catch {
+                            toast.error("เปลี่ยนสถานะไม่สำเร็จ");
+                          } finally {
+                            setSavingFmId(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition-colors disabled:opacity-50"
+                      >
+                        {isSaving ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        )}
+                        ของมาแล้ว &rarr; รอดำเนินการ
+                      </button>
+
+                      <Link
+                        href={`/fm/${wo.id}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-300 hover:underline ml-auto"
+                      >
+                        ดูใบงาน <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
       {/* Items list */}
+      {activeTab === "stock" && (
       <div className="space-y-3">
         {isLoading ? (
           Array.from({ length: 4 }).map((_, i) => (
@@ -205,6 +492,7 @@ export default function PurchasePage() {
           })
         )}
       </div>
+      )}
 
       {/* Image Preview Modal */}
       <AnimatePresence>
