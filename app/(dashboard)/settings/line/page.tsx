@@ -1618,7 +1618,6 @@ export default function LineSummarySettingsPage() {
                   previewData={previewData}
                   settings={settings}
                 />
-                </div>
               </div>
             </div>
           </div>
