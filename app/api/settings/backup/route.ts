@@ -90,7 +90,7 @@ export async function GET(req: Request) {
       .set(
         {
           lastBackupAt: FieldValue.serverTimestamp(),
-          lastBackupBy: admin?.email || (isCronAuthorized ? "cron" : "admin"),
+          lastBackupBy: admin ? `${admin.role}:${admin.uid.slice(0, 8)}` : (isCronAuthorized ? "cron" : "admin"),
           counts,
         },
         { merge: true }
