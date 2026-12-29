@@ -12,7 +12,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import {
   Wrench, Plus, Search, Clock, CheckCircle2, AlertTriangle,
-  ChevronRight, X, FileText, MapPin, User, Building, Calendar,
+  ChevronLeft, ChevronRight, X, FileText, MapPin, User, Building, Calendar,
   Sparkles, UploadCloud, FileUp, Loader2, Trash2, ExternalLink, Users, Download, ClipboardPaste,
   Image as ImageIcon, Camera, ArrowUpDown, Filter, RotateCcw,
 } from "lucide-react";
@@ -90,6 +90,8 @@ export default function FMWorkOrdersPage() {
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [completedYear, setCompletedYear] = useState<number | "all">(() => new Date().getFullYear());
   const [completedMonth, setCompletedMonth] = useState<number | "all">(() => new Date().getMonth() + 1);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
   const [backfillingPerformer, setBackfillingPerformer] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
@@ -493,6 +495,15 @@ export default function FMWorkOrdersPage() {
       return numA.localeCompare(numB, undefined, { numeric: true, sensitivity: "base" });
     });
 
+  useEffect(() => {
+    setPage(1);
+  }, [tab, search, sortBy, workTypeFilter, onlyMyTasks, completedYear, completedMonth, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paginatedOrders = filteredOrders.slice(startIdx, startIdx + pageSize);
+
   const missingPerformerCompletedCount = isAdmin
     ? workOrders.filter(
         (w) =>
@@ -894,14 +905,30 @@ export default function FMWorkOrdersPage() {
           )}
 
         {/* Results summary bar */}
-        <div className="flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 px-1">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400 px-1">
           <span>
-            พบ <strong className="text-gray-900 dark:text-white font-bold">{filteredOrders.length}</strong> จาก ทั้งหมด {workOrders.length} ใบงาน
+            {filteredOrders.length > 0 ? (
+              <>
+                แสดง{" "}
+                <strong className="text-gray-900 dark:text-white font-bold">
+                  {startIdx + 1}–{Math.min(startIdx + pageSize, filteredOrders.length)}
+                </strong>{" "}
+                จาก <strong className="text-gray-900 dark:text-white font-bold">{filteredOrders.length}</strong> ใบงาน
+              </>
+            ) : (
+              <>พบ <strong className="text-gray-900 dark:text-white font-bold">0</strong> ใบงาน</>
+            )}
           </span>
-          <span className="text-[10px] text-gray-400">
-            {sortBy === "number_desc" && "เรียงตาม: เลขที่ใบงาน (มาก → น้อย)"}
-            {sortBy === "number_asc" && "เรียงตาม: เลขที่ใบงาน (น้อย → มาก)"}
-          </span>
+          <select
+            value={pageSize}
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            aria-label="จำนวนรายการต่อหน้า"
+            className="px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-[11px] font-semibold text-gray-700 dark:text-gray-200"
+          >
+            <option value={10}>10 / หน้า</option>
+            <option value={20}>20 / หน้า</option>
+            <option value={50}>50 / หน้า</option>
+          </select>
         </div>
       </div>
 
@@ -932,7 +959,7 @@ export default function FMWorkOrdersPage() {
             )}
           </div>
         ) : (
-          filteredOrders.map((wo, i) => {
+          paginatedOrders.map((wo, i) => {
             const cfg = statusConfig[wo.status] || statusConfig.pending;
             const itemCount = (wo.items || []).reduce((s, it) => s + it.quantity, 0);
             const isAssignedToMe =
@@ -1031,6 +1058,69 @@ export default function FMWorkOrdersPage() {
               </motion.div>
             );
           })
+        )}
+
+        {filteredOrders.length > pageSize && (
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => {
+                setPage((p) => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> ก่อนหน้า
+            </button>
+
+            <div className="flex items-center gap-1">
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                .filter(
+                  (p) =>
+                    p === 1 ||
+                    p === totalPages ||
+                    Math.abs(p - safePage) <= 1
+                )
+                .map((p, idx, arr) => {
+                  const prev = arr[idx - 1];
+                  const showEllipsis = prev !== undefined && p - prev > 1;
+                  return (
+                    <span key={p} className="inline-flex items-center gap-1">
+                      {showEllipsis && (
+                        <span className="text-xs text-gray-400 px-1">…</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPage(p);
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className={`min-w-7 h-7 px-2 rounded-lg text-xs font-bold transition-colors ${
+                          p === safePage
+                            ? "bg-[#1D4ED8] text-white"
+                            : "bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50"
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    </span>
+                  );
+                })}
+            </div>
+
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => {
+                setPage((p) => Math.min(totalPages, p + 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-700"
+            >
+              ถัดไป <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         )}
       </div>
 
